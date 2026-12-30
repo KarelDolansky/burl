@@ -52,6 +52,7 @@ function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, H
     'POST /api/app-state/previous-tabs/restore-at-startup': () =>
       json({ tabs: [], activeRepoId: null, skipped: [], groups: [], waiting: 0 }),
     'GET /api/app-state/previous-tabs': () => json({ tabs: [] }),
+    'GET /api/app-state/tabs': () => json({ tabs: [], groups: [] }),
     'PUT /api/app-state/tabs': () => new Response(null, { status: 204 }),
     'GET /api/settings': () => json(settings),
     'GET /api/repos': () => json(open),

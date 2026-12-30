@@ -904,6 +904,25 @@
       }
     },
     "/api/app-state/tabs": {
+      "get": {
+        "tags": [
+          "App state"
+        ],
+        "description": "The open tabs as they were saved last in this run, for a page that is loaded again; none at the start of a run.",
+        "operationId": "GetTabs",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "App state"
@@ -9661,6 +9680,30 @@
           }
         },
         "description": "The open tabs in the order shown."
+      },
+      "TabsResponse": {
+        "required": [
+          "tabs",
+          "groups"
+        ],
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TabEntry"
+            },
+            "description": "One entry per tab."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TabGroupEntry"
+            },
+            "description": "The groups that the tabs name."
+          }
+        },
+        "description": "Open tabs and their groups."
       },
       "TakeSideRequest": {
         "required": [

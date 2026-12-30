@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { noop, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Link, NavLink, useMatch, useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
@@ -245,6 +245,19 @@ export function TitleBar() {
     },
   });
 
+  const closes = useRef(new Map<string, Promise<unknown>>());
+  /** Closes tabs, except those that are closing already. */
+  const closeTabs = (repoIds: readonly string[]) => {
+    const ids = repoIds.filter((repoId) => !closes.current.has(repoId));
+    if (ids.length > 0) {
+      const ended = close.mutateAsync(ids).then(noop, noop);
+      for (const repoId of ids) {
+        closes.current.set(repoId, ended);
+        void ended.then(() => closes.current.delete(repoId));
+      }
+    }
+  };
+
   const { mutate: saveOrder, ...ordering } = useMutation({
     mutationKey: ['order-tabs'],
     // One after the other, so the last order wins.
@@ -282,7 +295,7 @@ export function TitleBar() {
       if (repoIds.some((repoId) => buffers.dirtyPaths(repoId).size > 0)) {
         setClosing({ ids: repoIds, action });
       } else {
-        close.mutate(repoIds);
+        closeTabs(repoIds);
       }
     });
   };
@@ -341,10 +354,11 @@ export function TitleBar() {
     activeRepository !== undefined,
   );
   useCommand('tab.reopenClosed', () => {
-    const tab = session.takeClosed();
-    if (tab !== undefined) {
-      void navigate('/', { state: startState({ kind: 'reopen', path: tab.path, view: tab.view }) });
-    }
+    void Promise.all(closes.current.values()).then(async () => {
+      if (session.reopenClosed()) {
+        await navigate('/', { state: startState({ kind: 'reopen' }) });
+      }
+    });
   });
 
   const tabMenu = (repository: RepositoryInfo, position: MenuPosition) => {
@@ -561,7 +575,7 @@ export function TitleBar() {
             onProceed={() => {
               const ids = closing.ids;
               setClosing(null);
-              close.mutate(ids);
+              closeTabs(ids);
             }}
             onCancel={() => {
               setClosing(null);

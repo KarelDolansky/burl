@@ -1,4 +1,4 @@
-import type { SkippedTab } from '../api/appState';
+import type { SkippedTab, TabEntry } from '../api/appState';
 import { emptyLayout, nextGroupColor, type TabGroup, type TabLayout } from './tabGroups';
 
 const viewPattern = /^[a-z][a-z-]*(\?[^#]*)?$/;
@@ -54,6 +54,7 @@ export class TabSession {
   private tabLayout: TabLayout = emptyLayout;
   private nextGroupNumber = 1;
   private closedTabs: readonly ClosedTab[] = [];
+  private reopening: readonly ClosedTab[] = [];
   private readonly listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -97,6 +98,23 @@ export class TabSession {
     const tab = this.closedTabs.at(-1);
     this.closedTabs = this.closedTabs.slice(0, -1);
     return tab;
+  }
+
+  /** Asks for the most recently closed tab to be opened again; false when none is left. */
+  reopenClosed(): boolean {
+    const tab = this.takeClosed();
+    if (tab === undefined) {
+      return false;
+    }
+    this.reopening = [...this.reopening, tab];
+    return true;
+  }
+
+  /** The tabs that are to be opened again, each only once. */
+  takeReopening(): readonly ClosedTab[] {
+    const tabs = this.reopening;
+    this.reopening = [];
+    return tabs;
   }
 
   layout = (): TabLayout => this.tabLayout;
@@ -147,6 +165,19 @@ export class TabSession {
     groups.delete(groupId);
     this.tabLayout = { groups, membership };
     this.emit();
+  }
+
+  /** Gives tabs their saved views and groups. A tab that shows a view already keeps it. */
+  restore(tabs: readonly TabEntry[], groups: readonly TabGroup[]): void {
+    for (const { repoId, view } of tabs) {
+      if (view !== null && !this.views.has(repoId)) {
+        this.setView(repoId, view);
+      }
+    }
+    this.restoreGroups(
+      groups,
+      tabs.flatMap(({ repoId, groupId }) => (groupId === null ? [] : [{ repoId, groupId }])),
+    );
   }
 
   /** Adds restored groups that have tabs, and their tabs; a group already shown stays as it is and gets the tabs. */

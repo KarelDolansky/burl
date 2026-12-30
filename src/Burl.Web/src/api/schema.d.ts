@@ -556,7 +556,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description The open tabs as they were saved last in this run, for a page that is loaded again; none at the start of a run. */
+    get: operations['GetTabs'];
     /** @description Saves the open tabs and their views for the next start. */
     put: operations['SaveTabs'];
     post?: never;
@@ -3932,6 +3933,13 @@ export interface components {
       /** @description The tab groups; a tab naming no listed group is ungrouped. */
       groups: null | components['schemas']['TabGroupEntry'][];
     };
+    /** @description Open tabs and their groups. */
+    TabsResponse: {
+      /** @description One entry per tab. */
+      tabs: components['schemas']['TabEntry'][];
+      /** @description The groups that the tabs name. */
+      groups: components['schemas']['TabGroupEntry'][];
+    };
     TakeSideRequest: {
       /** @description Conflicted paths, relative to the top level. */
       paths: string[];
@@ -4925,6 +4933,26 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['RestoredTabs'];
+        };
+      };
+    };
+  };
+  GetTabs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TabsResponse'];
         };
       };
     };

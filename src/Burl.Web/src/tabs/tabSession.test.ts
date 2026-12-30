@@ -151,4 +151,17 @@ describe('TabSession groups', () => {
     ]);
     expect([...layout.groups.values()].map((group) => group.name)).toEqual(['', 'Restored']);
   });
+
+  it('names every closed tab that is asked for again once', () => {
+    const session = new TabSession();
+    session.rememberClosed({ path: '/work/one', view: 'history' });
+    session.rememberClosed({ path: '/work/two', view: undefined });
+
+    expect(session.reopenClosed()).toBe(true);
+    expect(session.reopenClosed()).toBe(true);
+    expect(session.reopenClosed()).toBe(false);
+
+    expect(session.takeReopening().map((tab) => tab.path)).toEqual(['/work/two', '/work/one']);
+    expect(session.takeReopening()).toEqual([]);
+  });
 });

@@ -113,6 +113,14 @@ test('tabs are dragged into a group and out of it, and a group with its tabs', a
   await page.mouse.up();
   await expect(tabs(page).getByRole('link')).toHaveText(['three', 'one', 'two']);
   await expect(group('1 tab')).toBeVisible();
+
+  await tab(page, 'one').click();
+  await expect
+    .poll(() => savedTabs(workDirectory).map((path) => basename(path)))
+    .toEqual(['three', 'one', 'two']);
+  await page.reload();
+  await expect(group('1 tab')).toBeVisible();
+  await expect(tabs(page).getByRole('link')).toHaveText(['three', 'one', 'two']);
 });
 
 test('the keyboard moves the open tab, through a group too', async ({

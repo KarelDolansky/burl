@@ -1,13 +1,11 @@
 /**
  * What a command asks the start page to do when it navigates there: show the folder dialog (or the path field when
- * there is none), open a repository again in a view, or show the dialog that clones or creates a repository. The start
- * page shows the errors.
+ * there is none), open the closed tabs that the tab session names, or show the dialog that clones or creates a
+ * repository. The start page shows the errors.
  */
-export type StartRequest =
-  | { kind: 'pick-folder' }
-  | { kind: 'reopen'; path: string; view: string | undefined }
-  | { kind: 'clone' }
-  | { kind: 'create' };
+export interface StartRequest {
+  kind: 'pick-folder' | 'reopen' | 'clone' | 'create';
+}
 
 /** The request carried in the navigation state of `/`, or null. */
 export function startRequestOf(state: unknown): StartRequest | null {
@@ -18,14 +16,10 @@ export function startRequestOf(state: unknown): StartRequest | null {
   if (typeof request !== 'object' || request === null || !('kind' in request)) {
     return null;
   }
-  if (request.kind === 'pick-folder' || request.kind === 'clone' || request.kind === 'create') {
-    return { kind: request.kind };
-  }
-  if (request.kind === 'reopen' && 'path' in request && typeof request.path === 'string') {
-    const view = 'view' in request && typeof request.view === 'string' ? request.view : undefined;
-    return { kind: 'reopen', path: request.path, view };
-  }
-  return null;
+  const { kind } = request;
+  return kind === 'pick-folder' || kind === 'reopen' || kind === 'clone' || kind === 'create'
+    ? { kind }
+    : null;
 }
 
 /** Navigation state that carries the request. */

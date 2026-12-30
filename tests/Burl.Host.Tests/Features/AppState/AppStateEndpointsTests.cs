@@ -344,6 +344,36 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_page_that_is_loaded_again_gets_the_open_tabs_of_this_run()
+    {
+        var group = new TabGroupEntry("g1", "Work", 3, Collapsed: true);
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            var second = await OpenAsync(client, _second.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(second, "history", "g1"), new TabEntry(first, null, null)], first, [group]));
+
+            var tabs = await GetTabsAsync(client);
+            tabs.Tabs.ShouldBe([new TabEntry(second, "history", "g1"), new TabEntry(first, null, null)]);
+            tabs.Groups.ShouldBe([group]);
+
+            using var closed = await client.DeleteAsync($"/api/repos/{second}", Ct);
+            closed.EnsureSuccessStatusCode();
+            (await GetTabsAsync(client)).Tabs.ShouldBe([new TabEntry(first, null, null)]);
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            await OpenAsync(client, _second.Path);
+
+            var tabs = await GetTabsAsync(client);
+
+            tabs.Tabs.ShouldBeEmpty();
+            tabs.Groups.ShouldBeEmpty();
+        });
+    }
+
+    [Fact]
     public async Task A_group_with_an_unknown_colour_is_refused()
     {
         await RunSessionAsync(async client =>
@@ -381,6 +411,9 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         using var response = await client.PutAsJsonAsync("/api/app-state/tabs", request, Json, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
+
+    private static async Task<TabsResponse> GetTabsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<TabsResponse>("/api/app-state/tabs", Json, Ct))!;
 
     private static Task<RestoredTabs> RestoreAtStartupAsync(HttpClient client) => RestoreAsync(client, "restore-at-startup");
 

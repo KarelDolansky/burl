@@ -12,6 +12,8 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 
 ### Bug fixes
 
+- **tabs:** Keep the groups of the tabs, and the view of each, when the page is loaded again
+- **tabs:** Lose none of the quick keys that open closed tabs again, also while a tab is still closing
 - **staging:** Keep the staged content of a file that was deleted since: unstaging it, or staging another file in its place, dropped the only copy
 - **operations:** Keep the stash of a merge or rebase that began on the command line with `autoStash` when it is aborted or finished and git does not bring back a version that was only staged
 - **operations:** Refuse to abort or skip while only the index has the content of a file that was deleted after it was staged, and say how to get it back

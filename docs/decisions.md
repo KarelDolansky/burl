@@ -1199,7 +1199,8 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **Tab groups** are UI state, not settings: a group has a name (may be empty, then its colour names it), one of
   the eight lane colours and a collapsed flag. A group's tabs stand together where its first tab is, so the strip
   never splits a group; a group left without tabs is dropped. Groups are saved with the tabs of the session and
-  come back with them; the host keeps only groups that still have a tab and refuses an unknown colour.
+  come back with them; the host keeps only groups that still have a tab and refuses an unknown colour. A page that is
+  loaded again within a run gets the views and groups from what was saved in that run (`GET /api/app-state/tabs`).
 - **Change list layout.** Flat (git's order, directory beside the name) or a directory tree (directories first,
   then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
   collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so
@@ -1265,8 +1266,9 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **Open and reopen go through the start page.** "Open a repository" (`Ctrl+O`) shows the start page and its folder
   dialog, or focuses the path field where there is no dialog. "Reopen closed tab" (the last 20 of the window) asks
   the start page to open the repository in the view it showed and replaces that history entry, so its errors appear
-  where opening errors always do. The dialogs to clone and to create a repository are part of the start page as well; the
-  navigation state says which one is shown, so their commands work from every view.
+  where opening errors always do. The tab session names what to open, not the navigation, of which a quick second one
+  can drop the first; a tab that is still closing is waited for. The dialogs to clone and to create a repository are
+  part of the start page as well; the navigation state says which one is shown, so their commands work from every view.
 - **Command palette.** `Ctrl+K` lists every global command that has a handler where it is pressed, with its
   current combinations, and runs the chosen one through the same handler as its shortcut (`KeyboardContext.run`).
   Commands of focused lists are not listed: they act on the focused list. The search is the quick-open matcher over

@@ -13,6 +13,7 @@ import { TabSession } from '../tabs/tabSession';
 import { TabSessionProvider } from '../tabs/TabSessionProvider';
 import { answerLater } from '../test/answerLater';
 import { json, mockApi, problem } from '../test/mockApi';
+import { startState } from './startRequest';
 import { TitleBar } from './TitleBar';
 
 function repository(name: string): RepositoryInfo {
@@ -114,6 +115,39 @@ describe('TitleBar', () => {
       expect(screen.queryByRole('link', { name: 'first' })).toBeNull();
     });
     expect(router.state.location.pathname).toBe('/repo/second/changes');
+  });
+
+  it('closes a tab once and opens it again when the keys come while it closes', async () => {
+    const open = new Map(['first', 'second'].map((name) => [name, repository(name)]));
+    const closed = answerLater();
+    let asked = 0;
+    mockApi({
+      'GET /api/repos': () => json([...open.values()]),
+      'DELETE /api/repos/first': async () => {
+        asked++;
+        await closed.released;
+        open.delete('first');
+        return new Response(null, { status: 204 });
+      },
+    });
+    const session = new TabSession();
+    const router = show(session);
+    await screen.findByRole('link', { name: 'first' });
+
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'T', code: 'KeyT', ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(asked).toBe(1);
+    });
+    closed.release();
+
+    await waitFor(() => {
+      expect(router.state.location.state).toEqual(startState({ kind: 'reopen' }));
+    });
+    expect(asked).toBe(1);
+    expect(session.takeReopening()).toEqual([{ path: '/work/first', view: undefined }]);
+    expect(session.takeClosed()).toBeUndefined();
   });
 
   it.each([true, false])('ends the reads of a tab before it closes it (closes: %s)', async (closes) => {
