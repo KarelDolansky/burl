@@ -360,6 +360,11 @@ for them (`SchemaReferenceIds`).
 - **Amending** names the commit it replaces, and the host refuses when HEAD is another one by then (409 `head-moved`,
   as for undo, reset and "Edit history"). The choice belongs to that commit: it stays when the view is left, and is
   given up, with the message it filled in, when another commit becomes the last one.
+- **The message being written** outlives a restart of Burl and a closed tab, together with the choice to amend. It is in
+  Burl's state directory (`commit-drafts`, one file per working tree, readable only by the user), never in the
+  repository. The page saves it 300 ms after a change, one save after the other (`/api/repos/{id}/commit-draft`), and
+  before a tab closes. The commit itself removes the message that it used, so a window closed meanwhile does not bring it
+  back; a message changed since stays. One that did not change for 90 days is removed.
 - **Signing** follows the user's config (`commit.gpgSign`, `gpg.format`). When it fails because nobody unlocked the key,
   the answer says to unlock it in gpg-agent or ssh-agent, which the messages of gpg and `ssh-keygen` do not say. A merge,
   rebase or cherry-pick is then in progress (409 `operation-stopped`; a merge ends with 128, not 1). A revert is not: git

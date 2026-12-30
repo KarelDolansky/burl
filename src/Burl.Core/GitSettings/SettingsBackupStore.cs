@@ -38,14 +38,14 @@ public sealed partial class SettingsBackupStore(IOptions<SettingsBackupOptions> 
     /// <summary>A directory of Burl's own, once <see cref="EnsureRoot"/> has made it.</summary>
     internal string Root => options.Value.Directory;
 
-    internal void EnsureRoot() => CreatePrivate(Root);
+    internal void EnsureRoot() => PrivateDirectory.Create(Root);
 
     /// <summary>Makes the directory of one change.</summary>
     internal (DirectoryInfo Directory, DateTimeOffset Created) Create()
     {
         EnsureRoot();
         var created = _directories.Create();
-        CreatePrivate(created.Directory.FullName);
+        PrivateDirectory.Create(created.Directory.FullName);
         return created;
     }
 
@@ -98,19 +98,6 @@ public sealed partial class SettingsBackupStore(IOptions<SettingsBackupOptions> 
         {
             _directories.Remove(directory);
         }
-    }
-
-    private static void CreatePrivate(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directory);
-            return;
-        }
-
-        const UnixFileMode OnlyUser = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        Directory.CreateDirectory(directory, OnlyUser);
-        File.SetUnixFileMode(directory, OnlyUser);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the earlier config file {Id} failed")]

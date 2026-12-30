@@ -90,6 +90,7 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<SettingsStore>();
         builder.Services.AddSingleton<AppStateStore>();
         builder.Services.AddSingleton<TabRestorer>();
+        builder.Services.AddSingleton<CommitDraftStore>();
         builder.Services.AddSingleton<EditorResolver>();
         builder.Services.AddSingleton<IProcessStarter, ProcessStarter>();
         builder.Services.AddSingleton<ExternalEditor>();
@@ -203,6 +204,7 @@ internal static partial class BurlApplication
         app.MapHistoryEndpoints();
         app.MapFileEndpoints();
         app.MapChangeEndpoints();
+        app.MapCommitDraftEndpoints();
         app.MapBranchWriteEndpoints();
         app.MapRepairEndpoints();
         app.MapRemoteEndpoints();

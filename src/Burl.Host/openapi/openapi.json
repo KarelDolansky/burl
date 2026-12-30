@@ -2491,6 +2491,69 @@
         }
       }
     },
+    "/api/repos/{repoId}/commit-draft": {
+      "get": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "The commit message being written in this working tree, and the commit it amends, as they were saved last; also after a restart of Burl.",
+        "operationId": "GetCommitDraft",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitDraft"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Saves the commit message being written for a restart of Burl; one without a message and an amendment removes what is saved.",
+        "operationId": "SaveCommitDraft",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/branches/switch": {
       "post": {
         "tags": [
@@ -5193,6 +5256,34 @@
         },
         "description": "A repository-local config variable that makes git run a program."
       },
+      "CommitAmendment": {
+        "required": [
+          "commit",
+          "fills",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "maxLength": 64,
+            "type": "string",
+            "description": "Full id of the commit to replace; the choice ends when HEAD is another one."
+          },
+          "fills": {
+            "type": "boolean",
+            "description": "The message of the commit is still to be read and filled in."
+          },
+          "message": {
+            "maxLength": 1048576,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The message that was filled in."
+          }
+        },
+        "description": "The user's choice to amend."
+      },
       "CommitChecks": {
         "required": [
           "commit",
@@ -5314,6 +5405,35 @@
           }
         },
         "description": "One commit with its message, people, signature and changed files."
+      },
+      "CommitDraft": {
+        "required": [
+          "message",
+          "amendment"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "maxLength": 1048576,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The message; null when nothing is written."
+          },
+          "amendment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The commit that the next one replaces; null when it adds one.",
+                "$ref": "#/components/schemas/CommitAmendment"
+              }
+            ]
+          }
+        },
+        "description": "What the user has written for the next commit."
       },
       "CommitFileChange": {
         "required": [

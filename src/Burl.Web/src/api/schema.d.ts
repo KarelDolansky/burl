@@ -1108,6 +1108,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/commit-draft': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The commit message being written in this working tree, and the commit it amends, as they were saved last; also after a restart of Burl. */
+    get: operations['GetCommitDraft'];
+    /** @description Saves the commit message being written for a restart of Burl; one without a message and an amendment removes what is saved. */
+    put: operations['SaveCommitDraft'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/branches/switch': {
     parameters: {
       query?: never;
@@ -2271,6 +2289,15 @@ export interface components {
       /** @description The file that defines it. */
       origin: string;
     };
+    /** @description The user's choice to amend. */
+    CommitAmendment: {
+      /** @description Full id of the commit to replace; the choice ends when HEAD is another one. */
+      commit: string;
+      /** @description The message of the commit is still to be read and filled in. */
+      fills: boolean;
+      /** @description The message that was filled in. */
+      message: null | string;
+    };
     /** @description The checks (GitHub Actions runs and commit statuses) of one commit. */
     CommitChecks: {
       /** @description Full commit id. */
@@ -2323,6 +2350,12 @@ export interface components {
       signature: components['schemas']['CommitSignature'];
       /** @description Files changed compared with the first parent (with an empty tree for a root commit). */
       files: components['schemas']['CommitFileChange'][];
+    };
+    /** @description What the user has written for the next commit. */
+    CommitDraft: {
+      /** @description The message; null when nothing is written. */
+      message: null | string;
+      amendment: null | components['schemas']['CommitAmendment'];
     };
     /** @description A file that changed between two commits (a commit and its first parent, or the two sides of a comparison). */
     CommitFileChange: {
@@ -5916,6 +5949,52 @@ export interface operations {
         content: {
           'application/json': components['schemas']['UndoneCommit'];
         };
+      };
+    };
+  };
+  GetCommitDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitDraft'];
+        };
+      };
+    };
+  };
+  SaveCommitDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommitDraft'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

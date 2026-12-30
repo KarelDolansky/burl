@@ -68,7 +68,7 @@ function blocker(
 }
 
 /**
- * The commit message box under the change list. The draft is kept per repository for the window session. Amend
+ * The commit message box under the change list. The draft is kept per repository, also for the next start. Amend
  * fills in the last commit's message when the box is empty, and is given up when another commit becomes the last one. `Ctrl+Enter` commits; a refusal (a hook failed,
  * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge, cherry-pick or revert it
  * commits that, starting from git's message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.

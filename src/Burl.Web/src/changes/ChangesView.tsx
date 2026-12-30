@@ -34,6 +34,7 @@ import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
 import { TooLargeToCopy } from './TooLargeToCopy';
 import { UndoDiscardBar } from './UndoDiscardBar';
+import { useSavedCommitDraft } from './useCommitDraft';
 import { useLeaving } from './useLeaving';
 import { useWorkingTreeWrites } from './useWorkingTreeWrites';
 import { WriteTrustDialog } from './WriteTrustDialog';
@@ -247,6 +248,7 @@ export function ChangesView() {
     queryFn: ({ signal }) => fetchCommitMessageHelp(repoId, signal),
     enabled: writable,
   });
+  const isDraftLoaded = useSavedCommitDraft(repoId, writable && !isBare);
 
   /** What an action on `item` changes: the whole selection when the item is part of it, else the item. */
   const targetsOf = (item: ChangeItem) =>
@@ -566,7 +568,7 @@ export function ChangesView() {
               actions={menuActions(menu.item)}
             />
           )}
-          {writable && !isBare && status.data !== undefined && (
+          {writable && !isBare && isDraftLoaded && status.data !== undefined && (
             <CommitBox
               key={operation?.details?.incoming ?? undefined}
               repoId={repoId}

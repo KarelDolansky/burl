@@ -1,3 +1,4 @@
+using Burl.Core.Storage;
 using Burl.Host.Cli;
 using Burl.Host.Hosting;
 
@@ -38,7 +39,8 @@ internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : ID
 
         try
         {
-            CreatePrivateDirectory(paths.InstanceDirectory);
+            // No one else can reach the socket in it.
+            PrivateDirectory.Create(paths.InstanceDirectory);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -67,18 +69,4 @@ internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : ID
     public void Release() => _lock?.Dispose();
 
     public void Dispose() => Release();
-
-    /// <summary>On Unix only the user may enter the directory, so no one else can reach the socket.</summary>
-    private static void CreatePrivateDirectory(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directory);
-            return;
-        }
-
-        const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        Directory.CreateDirectory(directory, OwnerOnly);
-        File.SetUnixFileMode(directory, OwnerOnly);
-    }
 }

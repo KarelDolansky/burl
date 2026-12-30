@@ -79,24 +79,31 @@ internal static class ChangeEndpoints
     /// <param name="request">The message and the commit to replace.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="drafts">Holds the message while it is written.</param>
     /// <param name="options">Time limit of hooks.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<CommitResult> CommitAsync(
+    private static async Task<CommitResult> CommitAsync(
         string repoId,
         CommitRequest request,
         RepositoryRegistry registry,
         RepositoryWriter writer,
+        CommitDraftStore drafts,
         IOptions<GitOptions> options,
-        CancellationToken cancellationToken) =>
-        CommitService.CommitAsync(
+        CancellationToken cancellationToken)
+    {
+        var repository = registry.Get(repoId);
+        var result = await CommitService.CommitAsync(
             writer,
-            registry.Get(repoId),
+            repository,
             request.Branch,
             request.Operation is { } operation ? new SeenOperation(operation, request.StoppedAt) : null,
             request.Message,
             request.Amends,
             options.Value.HookTimeout,
             cancellationToken);
+        await drafts.ForgetAsync(repository.Location, request.Message);
+        return result;
+    }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The paths.</param>

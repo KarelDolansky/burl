@@ -10,6 +10,7 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 - **settings:** Search all settings in one field, also the keyboard shortcuts by their keys, and go on to the settings of git with the same search
 - **settings:** Put the cursor in the search field when the settings open
 - **tabs:** Close a tab with a click of the middle mouse button
+- **commit:** Keep the commit message being written, and the choice to amend, over a restart and when the tab is closed
 - **push:** Show what the first push of a branch sends before it does: the branch and the address it goes to, also when git pushes to another address than it fetches from, the commits that the remote does not have, and whether tags go along
 
 ### Bug fixes

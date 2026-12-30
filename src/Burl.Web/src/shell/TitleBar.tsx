@@ -11,6 +11,7 @@ import {
 import type { ThemePreference } from '../api/settings';
 import { nextTheme } from '../app/theme';
 import { useRepositoryStates } from '../app/useRepositoryState';
+import { commitDraftOf } from '../changes/commitDraftKeeper';
 import { usePreferences } from '../app/usePreferences';
 import { repositoryTitle } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
@@ -256,6 +257,7 @@ export function TitleBar() {
         for (const repoId of repoIds) {
           // A browser has few connections: reads that a slow drive keeps waiting would hold this request back.
           await queryClient.cancelQueries({ queryKey: queryKeys.repository(repoId) });
+          await commitDraftOf(states.of(repoId), repoId).save();
           await closeRepository(repoId);
           closed.push(repoId);
         }

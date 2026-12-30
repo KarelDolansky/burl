@@ -39,6 +39,9 @@ internal sealed class AppPaths
     /// <summary>The config files of git from before the changes of settings, kept for a while.</summary>
     public string GitSettingsDirectory => Path.Combine(StateDirectory, "git-settings");
 
+    /// <summary>The commit messages being written, one file per working tree.</summary>
+    public string CommitDraftDirectory => Path.Combine(StateDirectory, "commit-drafts");
+
     /// <summary>Window placement and open tabs, restored at the next start.</summary>
     public string AppStateFile => Path.Combine(StateDirectory, "app-state.json");
 
