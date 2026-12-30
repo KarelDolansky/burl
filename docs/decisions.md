@@ -1121,8 +1121,15 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **Native window frame.** The window keeps the operating system's title bar and buttons. The app's own title bar
   below it holds the repository tabs and the theme switch; a frameless window would need custom drag regions and
   resize handling on every platform.
-- **Tabs are the server's open repositories.** `GET /api/repos` lists them in opening order, so a page reload and a
-  command forwarded from a second launch show the same tabs. Repository ids are valid for one session.
+- **Tabs are the server's open repositories.** `GET /api/repos` lists them in opening order, or in the one that the user
+  gave them (`PUT /api/repos/order`), so a page reload and a command forwarded from a second launch show the same tabs.
+  Repository ids are valid for one session.
+- **Tabs are dragged with pointer events** (`useTabDrag`), not with the drag and drop of HTML: that shows a picture of the
+  tab, differs between the web views, and cannot make room for it. `tabOrder.ts` has the rules without the page. A tab takes
+  the place whose middle its left edge has passed. Behind the last tab of an expanded group there are two places that look
+  the same, in the group and out of it, so it counts how far the tab is from there and where it came from; the line below
+  the tab shows the group while it is dragged. The same places in the same order are the steps of `Ctrl+Shift+PageUp` and
+  `Ctrl+Shift+PageDown`. The page shows the new order at once and goes back to that of the server when it refuses.
 - **Routing.** React Router (`react-router`, data router) maps every view to a URL (`/repo/:id/changes?change=…`),
   so forwarding a command line is a navigation. Selection changes use `flushSync`, so a key pressed right after a
   click acts on the new selection.

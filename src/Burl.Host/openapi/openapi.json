@@ -932,7 +932,7 @@
         "tags": [
           "Repositories"
         ],
-        "description": "The repositories open in this session, in the order they were opened.",
+        "description": "The repositories open in this session, in the order they were opened unless they were put in another one.",
         "operationId": "ListRepositories",
         "responses": {
           "200": {
@@ -947,6 +947,30 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/repos/order": {
+      "put": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Puts the open repositories in the given order, which is that of the tabs. Those that are not named keep their places, and ids that are not open any more do not count.",
+        "operationId": "OrderRepositories",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRepositoriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -7622,6 +7646,21 @@
               "string"
             ],
             "description": "Full id of the commit it was shown to have stopped at; omit when none was."
+          }
+        }
+      },
+      "OrderRepositoriesRequest": {
+        "required": [
+          "repoIds"
+        ],
+        "type": "object",
+        "properties": {
+          "repoIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of open repositories, from the first tab to the last."
           }
         }
       },

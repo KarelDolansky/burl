@@ -64,6 +64,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **External editor:** open the file at the change (`F4`); file context menus also copy the path and open the
   containing folder.
 - **Lists:** move with the arrows or J/K, copy a commit id, branch name or path with `Ctrl+C`.
+- **Tabs:** drag a tab to another place, into a group or out of it, and a group by its label; the next start opens the
+  tabs, groups and their order again.
 - **Keyboard shortcuts:** a command palette (`Ctrl+K` or `Ctrl+Shift+P`) with every command and its shortcut, tabs
   (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward; every shortcut can be changed
   in Settings (`Ctrl+,`).
@@ -273,7 +275,7 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `Alt+Left`, `Alt+Right`      | Back and forward                                                                                        |
 | `F5`                         | Refresh                                                                                                 |
 | `Ctrl+O`                     | Open a repository                                                                                       |
-| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`)                                             |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`; with `Shift` too, these move the tab)       |
 | `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                                                                         |
 | `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                                                                        |
 | `Ctrl+,`                     | Settings                                                                                                |

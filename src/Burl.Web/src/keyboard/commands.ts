@@ -35,6 +35,8 @@ export const commands: readonly CommandDefinition[] = [
     global(`tab.goTo${String(n)}`, 'Tabs', `Go to tab ${String(n)}`, [`Alt+${String(n)}`]),
   ),
   global('tab.goToLast', 'Tabs', 'Go to the last tab', ['Alt+9']),
+  global('tab.moveLeft', 'Tabs', 'Move tab left', ['Ctrl+Shift+PageUp']),
+  global('tab.moveRight', 'Tabs', 'Move tab right', ['Ctrl+Shift+PageDown']),
   global('tab.close', 'Tabs', 'Close tab', ['Ctrl+W']),
   global('tab.reopenClosed', 'Tabs', 'Reopen closed tab', ['Ctrl+Shift+T']),
   global('repository.open', 'Repository', 'Open a repository…', ['Ctrl+O']),

@@ -115,11 +115,13 @@ export class TabSession {
     return group.id;
   }
 
-  addToGroup(repoId: string, groupId: string): void {
-    if (this.tabLayout.groups.has(groupId)) {
-      this.setMembership(repoId, groupId);
-      this.emit();
+  /** Puts tabs into the groups given, or into none; a group that is gone does not count. */
+  regroup(members: readonly { repoId: string; groupId: string | undefined }[]): void {
+    const groups = this.tabLayout.groups;
+    for (const { repoId, groupId } of members) {
+      this.setMembership(repoId, groupId !== undefined && groups.has(groupId) ? groupId : undefined);
     }
+    this.emit();
   }
 
   removeFromGroup(repoId: string): void {

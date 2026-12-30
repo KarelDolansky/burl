@@ -78,6 +78,23 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         }
     }
 
+    /// <summary>Puts repositories in the given order. The places of the others stay the same, and ids that are not open do not count.</summary>
+    public void Reorder(IEnumerable<string> ids)
+    {
+        lock (_lock)
+        {
+            var ordered = new Queue<string>(ids.Where(_byId.ContainsKey).Distinct(StringComparer.Ordinal));
+            var moved = ordered.ToHashSet(StringComparer.Ordinal);
+            for (var i = 0; i < _order.Count; i++)
+            {
+                if (moved.Contains(_order[i]))
+                {
+                    _order[i] = ordered.Dequeue();
+                }
+            }
+        }
+    }
+
     /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>.</exception>
     public RepositoryContext Get(string id)
     {

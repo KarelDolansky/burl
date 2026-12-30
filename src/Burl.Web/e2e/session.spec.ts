@@ -187,7 +187,7 @@ test('tabs can be grouped, and a group keeps its name, colour and state across a
 
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await group.click();
-  await expect(tabLinks).toHaveText(['fixture', 'second']);
+  await expect(tabLinks).toHaveText(['second', 'fixture']);
   await group.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit group…' }).click();
   await expect(editor.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
@@ -197,6 +197,6 @@ test('tabs can be grouped, and a group keeps its name, colour and state across a
   await group.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Ungroup' }).click();
   await expect(tabs.getByRole('button', { name: /^Group / })).toHaveCount(0);
-  await expect(tabLinks).toHaveText(['fixture', 'second']);
+  await expect(tabLinks).toHaveText(['second', 'fixture']);
   await expect.poll(() => savedGroups(workDirectory)).toEqual([]);
 });

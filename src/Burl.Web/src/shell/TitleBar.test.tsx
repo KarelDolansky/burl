@@ -7,6 +7,8 @@ import { queryKeys } from '../api/queryKeys';
 import type { RepositoryInfo } from '../api/repositories';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
+import { KeyboardProvider } from '../keyboard/KeyboardProvider';
+import { noOverrides } from '../keyboard/keymap';
 import { TabSession } from '../tabs/tabSession';
 import { TabSessionProvider } from '../tabs/TabSessionProvider';
 import { answerLater } from '../test/answerLater';
@@ -30,10 +32,10 @@ function show(session: TabSession, view?: ReactNode) {
       {
         path: '*',
         element: (
-          <>
+          <KeyboardProvider overrides={noOverrides}>
             <TitleBar />
             {view}
-          </>
+          </KeyboardProvider>
         ),
       },
     ],
@@ -72,7 +74,7 @@ describe('TitleBar', () => {
     const session = new TabSession();
     const group = session.createGroup('first');
     session.updateGroup(group, { name: 'Work' });
-    session.addToGroup('second', group);
+    session.regroup([{ repoId: 'second', groupId: group }]);
     const router = show(session);
 
     fireEvent.contextMenu(await screen.findByRole('button', { name: 'Group Work, 2 tabs' }));
@@ -153,4 +155,66 @@ describe('TitleBar', () => {
       });
     }
   });
+
+  it('moves the open tab and tells the server', async () => {
+    let open = ['first', 'second', 'third'];
+    const orders: string[][] = [];
+    mockApi({
+      'GET /api/repos': () => json(open.map(repository)),
+      'PUT /api/repos/order': async (request) => {
+        const { repoIds } = (await request.json()) as { repoIds: string[] };
+        orders.push(repoIds);
+        open = repoIds;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const session = new TabSession();
+    const group = session.createGroup('second');
+    show(session);
+    const names = () => screen.getAllByRole('link').map((link) => link.textContent);
+    await screen.findByRole('link', { name: 'first' });
+
+    press('PageDown');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Group Blue, 2 tabs' })).toBeTruthy();
+    });
+    press('PageDown');
+    press('PageDown');
+    await waitFor(() => {
+      expect(session.layout().membership.get('first')).toBeUndefined();
+    });
+    press('PageDown');
+
+    await waitFor(() => {
+      expect(orders.at(-1)).toEqual(['second', 'third', 'first']);
+    });
+    expect(names().slice(0, 3)).toEqual(['second', 'third', 'first']);
+    expect(session.layout().membership.get('second')).toBe(group);
+  });
+
+  it('puts the tabs back when the server does not take their order', async () => {
+    mockApi({
+      'GET /api/repos': () => json(['first', 'second'].map(repository)),
+      'PUT /api/repos/order': () => problem(500, 'unexpected', 'It did not work.'),
+    });
+    show(new TabSession());
+    await screen.findByRole('link', { name: 'first' });
+
+    press('PageDown');
+
+    expect((await screen.findByRole('alert')).textContent).toContain('It did not work.');
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+          .slice(0, 2),
+      ).toEqual(['first', 'second']);
+    });
+  });
 });
+
+/** Presses the key with Ctrl and Shift. */
+function press(key: 'PageUp' | 'PageDown') {
+  fireEvent.keyDown(window, { key, code: key, ctrlKey: true, shiftKey: true });
+}

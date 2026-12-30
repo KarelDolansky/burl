@@ -2,7 +2,11 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [1.16.1] - 2026-12-31
+## [1.17.0] - 2026-12-31
+
+### Features
+
+- **tabs:** Move tabs and groups by dragging them, also into a group and out of it, or with `Ctrl+Shift+PageUp` and `Ctrl+Shift+PageDown`; the order stays after a restart
 
 ### Bug fixes
 

@@ -17,6 +17,11 @@ export async function openRepository(path: string): Promise<RepositoryInfo> {
   return unwrap('POST /api/repos/open', await api.POST('/api/repos/open', { body: { path } }));
 }
 
+/** Puts the open repositories in the order of `repoIds`, which is that of the tabs. */
+export async function orderRepositories(repoIds: string[]): Promise<void> {
+  ensureOk('PUT /api/repos/order', await api.PUT('/api/repos/order', { body: { repoIds } }));
+}
+
 export async function closeRepository(repoId: string): Promise<void> {
   ensureOk(
     'DELETE /api/repos/{repoId}',

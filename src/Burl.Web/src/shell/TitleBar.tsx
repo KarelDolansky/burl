@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Link, NavLink, useMatch, useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
-import { closeRepository, listRepositories, type RepositoryInfo } from '../api/repositories';
+import {
+  closeRepository,
+  listRepositories,
+  orderRepositories,
+  type RepositoryInfo,
+} from '../api/repositories';
 import type { ThemePreference } from '../api/settings';
 import { nextTheme } from '../app/theme';
 import { useRepositoryStates } from '../app/useRepositoryState';
@@ -20,8 +25,11 @@ import {
   groupTint,
   stripRepositories,
   tabStrip,
+  type StripItem,
   type TabGroup,
 } from '../tabs/tabGroups';
+import { groupOf, join, step as stepOf, type Movable } from '../tabs/tabOrder';
+import { useTabDrag, type TabDrag } from '../tabs/useTabDrag';
 import { useTabLayout, useTabSession, useTabViews } from '../tabs/useTabSession';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -80,11 +88,13 @@ function contextMenuHandlers(open: (position: MenuPosition) => void) {
 function RepositoryTab({
   repository,
   group,
+  drag,
   onClose,
   onMenu,
 }: {
   repository: RepositoryInfo;
   group: TabGroup | undefined;
+  drag: ReturnType<TabDrag['partProps']>;
   onClose: () => void;
   onMenu: (position: MenuPosition) => void;
 }) {
@@ -96,15 +106,20 @@ function RepositoryTab({
   const view = useTabViews().get(repository.id) ?? 'changes';
   return (
     <li
-      className={`flex h-[28px] items-center gap-1 rounded-t-ui border-b-2 pr-1 ${
+      {...drag}
+      className={`flex h-[28px] items-center gap-1 rounded-t-ui border-b-2 pr-1 data-dragged:bg-panel data-dragged:shadow-lg data-dragged:ring-1 data-dragged:ring-border ${
         isActive ? 'bg-panel font-semibold text-text' : 'text-muted hover:bg-hover hover:text-text'
       }`}
-      style={{ borderBottomColor: group === undefined ? 'transparent' : groupColor(group.color) }}
+      style={{
+        ...drag.style,
+        borderBottomColor: group === undefined ? 'transparent' : groupColor(group.color),
+      }}
     >
       <Link
         to={`/repo/${repository.id}/${view}`}
         title={group === undefined ? directory : `${directory} (group ${groupLabel(group)})`}
         aria-current={isActive ? 'page' : undefined}
+        draggable={false}
         className="flex h-full max-w-48 items-center truncate rounded-t-ui pl-3"
         {...contextMenuHandlers(onMenu)}
       >
@@ -136,17 +151,19 @@ function GroupLabel({
   group,
   count,
   containsActive,
+  drag,
   onMenu,
 }: {
   group: TabGroup;
   count: number;
   containsActive: boolean;
+  drag: ReturnType<TabDrag['partProps']>;
   onMenu: (position: MenuPosition) => void;
 }) {
   const session = useTabSession();
   const tabs = count === 1 ? '1 tab' : `${String(count)} tabs`;
   return (
-    <li className="flex h-[28px] items-center">
+    <li {...drag} className="flex h-[28px] items-center">
       <button
         type="button"
         aria-expanded={!group.collapsed}
@@ -228,6 +245,38 @@ export function TitleBar() {
     },
   });
 
+  const { mutate: saveOrder, ...ordering } = useMutation({
+    mutationKey: ['order-tabs'],
+    // One after the other, so the last order wins.
+    scope: { id: 'order-tabs' },
+    mutationFn: orderRepositories,
+    onSettled: async () => {
+      if (queryClient.isMutating({ mutationKey: ['order-tabs'] }) === 1) {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.repositories });
+      }
+    },
+  });
+  /** Shows the tabs and groups in another order, in one step, and tells the server. */
+  const arrange = (next: readonly StripItem[]) => {
+    const ordered = stripRepositories(next);
+    void queryClient.cancelQueries({ queryKey: queryKeys.repositories });
+    // The new groups are shown at once, and the new order with them because it is there already.
+    queryClient.setQueryData<RepositoryInfo[]>(queryKeys.repositories, ordered);
+    session.regroup(ordered.map(({ id }) => ({ repoId: id, groupId: groupOf(next, id) })));
+    saveOrder(ordered.map(({ id }) => id));
+  };
+  const list = useRef<HTMLUListElement>(null);
+  const drag = useTabDrag(list, strip, arrange);
+  /** The strip as it is now: a key can come before the last move is shown. */
+  const latestStrip = () =>
+    tabStrip(queryClient.getQueryData<RepositoryInfo[]>(queryKeys.repositories) ?? [], session.layout());
+  const move = (movable: Movable, offset: 1 | -1) => {
+    const moved = stepOf(latestStrip(), movable, offset);
+    if (moved !== null) {
+      arrange(moved.strip);
+    }
+  };
+
   const requestClose = (repoIds: string[], action: string) => {
     buffers.afterSaves(() => {
       if (repoIds.some((repoId) => buffers.dirtyPaths(repoId).size > 0)) {
@@ -272,6 +321,25 @@ export function TitleBar() {
     },
     activeRepository !== undefined,
   );
+  const moveActive = (offset: 1 | -1) => {
+    if (activeRepository !== undefined) {
+      move({ kind: 'tab', id: activeRepository.id }, offset);
+    }
+  };
+  useCommand(
+    'tab.moveLeft',
+    () => {
+      moveActive(-1);
+    },
+    activeRepository !== undefined,
+  );
+  useCommand(
+    'tab.moveRight',
+    () => {
+      moveActive(1);
+    },
+    activeRepository !== undefined,
+  );
   useCommand('tab.reopenClosed', () => {
     const tab = session.takeClosed();
     if (tab !== undefined) {
@@ -294,7 +362,10 @@ export function TitleBar() {
         .map((group) => ({
           label: `Add to group “${groupLabel(group)}”`,
           onSelect: () => {
-            session.addToGroup(repository.id, group.id);
+            const joined = join(latestStrip(), repository.id, group.id);
+            if (joined !== null) {
+              arrange(joined.strip);
+            }
           },
         })),
       ...(current === undefined
@@ -340,6 +411,14 @@ export function TitleBar() {
             session.updateGroup(group.id, { collapsed: !group.collapsed });
           },
         },
+        ...([-1, 1] as const)
+          .filter((offset) => stepOf(strip, { kind: 'group', id: group.id }, offset) !== null)
+          .map((offset) => ({
+            label: offset === -1 ? 'Move left' : 'Move right',
+            onSelect: () => {
+              move({ kind: 'group', id: group.id }, offset);
+            },
+          })),
         {
           label: 'Ungroup',
           onSelect: () => {
@@ -359,11 +438,12 @@ export function TitleBar() {
     });
   };
 
-  const renderTab = (repository: RepositoryInfo, group: TabGroup | undefined) => (
+  const renderTab = (repository: RepositoryInfo) => (
     <RepositoryTab
       key={repository.id}
       repository={repository}
-      group={group}
+      group={layout.groups.get(drag.groupIdOf(repository.id) ?? '')}
+      drag={drag.partProps({ kind: 'tab', id: repository.id })}
       onClose={() => {
         requestClose([repository.id], `Close ${nameOf(repository)}`);
       }}
@@ -391,22 +471,26 @@ export function TitleBar() {
           <AppIcon />
         </span>
         <nav aria-label="Repositories" className="flex min-w-0 flex-1 items-end">
-          <ul className="flex min-w-0 items-end gap-0.5 overflow-x-auto">
+          <ul
+            ref={list}
+            {...drag.listProps}
+            className="flex min-w-0 items-end gap-0.5 overflow-x-auto select-none"
+          >
             {strip.map((item) =>
               item.kind === 'tab' ? (
-                renderTab(item.repository, undefined)
+                renderTab(item.repository)
               ) : (
                 <Fragment key={item.group.id}>
                   <GroupLabel
                     group={item.group}
                     count={item.repositories.length}
                     containsActive={item.repositories.some((repository) => repository.id === active)}
+                    drag={drag.partProps({ kind: 'group', id: item.group.id })}
                     onMenu={(position) => {
                       groupMenu(item.group, item.repositories, position);
                     }}
                   />
-                  {!item.group.collapsed &&
-                    item.repositories.map((repository) => renderTab(repository, item.group))}
+                  {!item.group.collapsed && item.repositories.map(renderTab)}
                 </Fragment>
               ),
             )}
@@ -486,6 +570,7 @@ export function TitleBar() {
         )}
       </header>
       {close.error !== null && <DismissibleError error={close.error} onDismiss={close.reset} />}
+      {ordering.error !== null && <DismissibleError error={ordering.error} onDismiss={ordering.reset} />}
     </>
   );
 }

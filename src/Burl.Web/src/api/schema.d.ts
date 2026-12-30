@@ -573,9 +573,26 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The repositories open in this session, in the order they were opened. */
+    /** @description The repositories open in this session, in the order they were opened unless they were put in another one. */
     get: operations['ListRepositories'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/order': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Puts the open repositories in the given order, which is that of the tabs. Those that are not named keep their places, and ids that are not open any more do not count. */
+    put: operations['OrderRepositories'];
     post?: never;
     delete?: never;
     options?: never;
@@ -1509,7 +1526,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text, always-changed, renamed-in-case and filtered-away like a stash when git may have to put local changes aside; binary-as-text also after a merge that is done, when git damaged the changes that it brought back, and a stash has them as they were, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, or Burl could not find out whether they came back as they were, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text, always-changed, renamed-in-case and filtered-away like a stash when git may have to put local changes aside; binary-as-text also after a merge that is done, when git damaged the changes that it brought back, and a stash has them as they were, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, or without a version that was only staged, or Burl could not find out whether they came back as they were, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -3200,6 +3217,10 @@ export interface components {
       operation: components['schemas']['OperationInProgress'];
       /** @description Full id of the commit it was shown to have stopped at; omit when none was. */
       stoppedAt: null | string;
+    };
+    OrderRepositoriesRequest: {
+      /** @description Ids of open repositories, from the first tab to the last. */
+      repoIds: string[];
     };
     /** @description A hunk of a patch with its lines, in git's numbering. */
     PatchHunk: {
@@ -4947,6 +4968,28 @@ export interface operations {
         content: {
           'application/json': components['schemas']['RepositoryInfo'][];
         };
+      };
+    };
+  };
+  OrderRepositories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderRepositoriesRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
