@@ -37,6 +37,11 @@ public sealed class LockedFileTests : IDisposable
     [Fact]
     public async Task ReplaceAsync_SaysThatTheFileIsLocked_AlsoWhenTheLockIsNotSeenAfterwards()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            throw SkipException.ForSkip("Windows denies the access to a folder instead of saying that the name exists.");
+        }
+
         var file = Path.Combine(_directory, "config");
         await File.WriteAllTextAsync(file, "one\n", TestContext.Current.CancellationToken);
         Directory.CreateDirectory(file + ".lock");
