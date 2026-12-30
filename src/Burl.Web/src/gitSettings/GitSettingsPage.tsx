@@ -172,6 +172,7 @@ function Settings({
                     state={state}
                     file={overview.file}
                     disabled={write.isPending}
+                    isWritten={write.isPending && writtenName === state.name}
                     error={failedName === state.name ? write.error : null}
                     onChange={(value, onWritten) => {
                       write.mutate({ changes: [{ name: state.name, value }] }, { onSuccess: onWritten });

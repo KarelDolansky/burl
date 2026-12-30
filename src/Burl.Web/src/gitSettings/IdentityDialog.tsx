@@ -20,6 +20,11 @@ function missingFrom({ editable }: SettingsOverview): IdentitySetting[] {
   );
 }
 
+/** Whether the repository sets it to nothing, so that a value for all repositories has no effect in it. */
+function isEmptyInRepository(overview: SettingsOverview | undefined, name: IdentitySetting): boolean {
+  return overview?.editable.find((state) => state.name === name)?.current.origin === 'Repository';
+}
+
 /** Asks for the name and e-mail of the user, as far as git does not know them. */
 export function IdentityDialog({
   repoId,
@@ -30,16 +35,18 @@ export function IdentityDialog({
   onSaved: () => void;
   onClose: () => void;
 }) {
-  const [isForAll, setIsForAll] = useState(true);
+  const [chosen, setChosen] = useState<'all' | 'repository' | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isWithoutEffect, setIsWithoutEffect] = useState(false);
   const settings = useQuery({ ...gitSettingsQuery(repoId), refetchOnMount: 'always' });
   const [values, setValues] = useState<Record<IdentitySetting, string>>({ UserName: '', UserEmail: '' });
-  const write = useGitSettingWrite(isForAll ? null : repoId);
   const cancel = useRef<HTMLButtonElement>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const missing =
     settings.isFetchedAfterMount && settings.data !== undefined ? missingFrom(settings.data) : null;
+  const hidesOthers = missing?.some((name) => isEmptyInRepository(settings.data, name)) === true;
+  const isForAll = chosen === null ? !hidesOthers : chosen === 'all';
+  const write = useGitSettingWrite(isForAll ? null : repoId);
   const isReady = missing !== null;
   const isBusy = write.isPending || isChecking;
   const canSave = !isBusy && missing?.every((name) => values[name].trim() !== '') === true;
@@ -50,15 +57,15 @@ export function IdentityDialog({
 
   const checkWhatHolds = async () => {
     setIsChecking(true);
-    const { data } = await settings.refetch();
+    const { data, isError } = await settings.refetch();
     setIsChecking(false);
-    if (data === undefined) {
+    if (data === undefined || isError) {
       return;
     }
     if (missingFrom(data).length === 0) {
       onSaved();
     } else {
-      setIsForAll(false);
+      setChosen('repository');
       setIsWithoutEffect(true);
     }
   };
@@ -137,13 +144,18 @@ export function IdentityDialog({
                 className="accent-accent"
                 checked={isForAll === forAll}
                 onChange={() => {
-                  setIsForAll(forAll);
+                  setChosen(forAll ? 'all' : 'repository');
                 }}
               />
               {label}
             </label>
           ))}
         </fieldset>
+        {hidesOthers && !isWithoutEffect && (
+          <p>
+            This repository has an empty value of its own, which counts more than the one for all of them.
+          </p>
+        )}
         {isWithoutEffect && (
           <p role="alert">
             They are set for all your repositories now, but this one has an empty value of its own. Save them

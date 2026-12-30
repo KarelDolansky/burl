@@ -53,6 +53,7 @@ export function SettingRow({
   state,
   file,
   disabled,
+  isWritten,
   error,
   onChange,
   onDismissError,
@@ -61,6 +62,8 @@ export function SettingRow({
   /** The file that Burl changes; null when it only shows the settings. */
   file: string | null;
   disabled: boolean;
+  /** The change that is being written is one of this setting. */
+  isWritten: boolean;
   error: Error | null;
   /** Writes the value, or takes the setting out of the file for null; `onWritten` is called when that is done. */
   onChange: (value: string | null, onWritten: () => void) => void;
@@ -68,7 +71,8 @@ export function SettingRow({
 }) {
   const id = useId();
   const control = useRef<HTMLSelectElement & HTMLInputElement>(null);
-  const hadFocus = useRef(false);
+  const row = useRef<HTMLFormElement>(null);
+  const needsFocus = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
   const { name, key, choices, current } = state;
   const { label, hint, isNote } = settingTexts[name];
@@ -90,21 +94,28 @@ export function SettingRow({
     control.current?.focus();
   };
   const write = (next: string | null) => {
-    hadFocus.current = true;
+    needsFocus.current = true;
     onChange(next, forget);
   };
 
   useEffect(() => {
-    // The button that was pressed is disabled during the write, and gone after it.
-    const hasNothingFocus = document.activeElement === null || document.activeElement === document.body;
-    if (!disabled && hadFocus.current && hasNothingFocus) {
-      hadFocus.current = false;
-      control.current?.focus();
+    if (disabled) {
+      needsFocus.current = isWritten;
+      return;
     }
-  }, [disabled, isEdited]);
+    // The button that was pressed is disabled during the write, and gone after it. It can keep the focus until then.
+    const focused = document.activeElement;
+    if (needsFocus.current && (focused === null || focused === document.body)) {
+      needsFocus.current = false;
+      control.current?.focus();
+    } else if (row.current?.contains(focused) !== true) {
+      needsFocus.current = false;
+    }
+  }, [disabled, isWritten, isEdited]);
 
   return (
     <form
+      ref={row}
       aria-label={label}
       className="grid grid-cols-[minmax(0,16rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-3.5 gap-y-1 border-t border-border px-2.5 py-1.5"
       onSubmit={(event) => {

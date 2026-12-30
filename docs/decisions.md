@@ -919,8 +919,8 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
   (`SettingsPrediction`), the earlier file comes back.
 - **A change for all repositories and the writes in any of them do not mix.** A write reads the settings once, checks with them what
   git is going to do, and git reads them again for each command: with `core.autocrlf` changed during a pull, git converted a binary
-  file that the check had let through. So the change waits up to 5 seconds for the writes and saves that run, is refused when
-  one takes longer, and none starts meanwhile (`SettingsHold`). Another program can still change the file at any time; a pull
+  file that the check had let through. So the change waits up to 5 seconds until no write and no save runs, and is refused when
+  there is one all the time. While it changes the file, none starts (`SettingsHold`). Another program can still change the file at any time; a pull
   therefore reads the config again after the transfer, before it looks at the files.
 - **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last value
   holds. When a later file has the setting, nothing is written and the message names that file (409 `git-setting-not-changed`), also

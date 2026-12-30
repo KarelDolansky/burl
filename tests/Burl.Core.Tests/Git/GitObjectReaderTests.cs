@@ -223,7 +223,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
         await reader.GetInfoAsync("HEAD:a.txt", Token);
 
         await reader.RetireAsync();
-        await _runner.AllEndedAsync().WaitAsync(TimeSpan.FromSeconds(10), Token);
+        _runner.AllEndedAsync().IsCompleted.ShouldBeTrue();
 
         (await reader.ReadAsync("HEAD:a.txt", Token)).ShouldNotBeNull();
         (await reader.ReadAsync("HEAD:b.txt", Token)).ShouldNotBeNull();

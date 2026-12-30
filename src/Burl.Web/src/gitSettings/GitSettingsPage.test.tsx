@@ -249,6 +249,69 @@ describe('GitSettingsPage', () => {
     });
   });
 
+  it('does not give the focus to a setting that was saved before', async () => {
+    let answer: (() => void) | undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let refuses = true;
+    setup({
+      overview: {
+        file: userFile,
+        editable: [name(ofUser('Alex'), ofGit(null)), prune(ofUser('true'), ofGit('false'))],
+        all: [],
+      },
+      handlers: {
+        'POST /api/git-settings': async () => {
+          if (refuses) {
+            return problem(409, 'git-setting-not-changed', 'git reads another file later.');
+          }
+          await answered;
+          return json({ id: 'change-1', lostComments: [] });
+        },
+      },
+    });
+    const row = within(await rowOf('Name'));
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: 'Robin' } });
+    const save = row.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    await row.findByRole('alert');
+
+    refuses = false;
+    const other = within(await rowOf('Forget branches deleted on the server'));
+    const remove = other.getByRole<HTMLButtonElement>('button', { name: 'Remove' });
+    fireEvent.click(remove);
+    await waitFor(() => {
+      expect(remove.disabled).toBe(true);
+    });
+    save.blur();
+    answer?.();
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(other.getByRole('combobox'));
+    });
+  });
+
+  it('keeps the undo of the last change when another one changes nothing', async () => {
+    const ids = ['change-1', null];
+    setup({
+      overview: { file: userFile, editable: [name(ofUser('Alex'), ofGit(null))], all: [] },
+      handlers: { 'POST /api/git-settings': () => json({ id: ids.shift() ?? null, lostComments: [] }) },
+    });
+    const row = within(await rowOf('Name'));
+    for (const value of ['Robin', 'Kim']) {
+      fireEvent.change(row.getByLabelText('Name'), { target: { value } });
+      fireEvent.click(row.getByRole('button', { name: 'Save' }));
+      await waitFor(() => {
+        expect(row.queryByRole('button', { name: 'Save' })).toBeNull();
+      });
+    }
+
+    expect(ids).toEqual([]);
+    expect(screen.getByRole('region', { name: 'Changed' }).textContent).toContain('Robin');
+  });
+
   it('offers no other repository during a change, and keeps the undo of each', async () => {
     let answer: (() => void) | undefined;
     const asked = new Promise<void>((resolve) => {
@@ -312,6 +375,7 @@ describe('GitSettingsPage', () => {
       expect(screen.queryByRole('region', { name: 'Changed' })).toBeNull();
     });
     expect(undone).toEqual([{ id: 'change-1' }, { id: 'change-1' }]);
+    expect(document.activeElement).toBe(screen.getByLabelText('Search the settings'));
   });
 
   it('asks for trust before it changes a repository with programs', async () => {
