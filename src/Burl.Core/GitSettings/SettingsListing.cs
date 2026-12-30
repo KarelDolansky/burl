@@ -24,8 +24,8 @@ internal static class SettingsListing
         "browser.*.cmd", "browser.*.path", "core.alternaterefscommand", "core.askpass", "core.editor", "core.gitproxy", "core.hookspath", "core.pager", "core.sshcommand",
         "credential.helper", "credential.*.helper", "diff.external", "diff.*.command", "diff.*.textconv",
         "difftool.*.cmd", "difftool.*.path", "filter.*.clean", "filter.*.process", "filter.*.smudge",
-        "gc.recentobjectshook", "gpg.program", "gpg.*.program", "gpg.ssh.defaultkeycommand", "guitool.*.cmd", "hook.*.command", "imap.tunnel",
-        "init.templatedir", "interactive.difffilter", "man.*.cmd", "man.*.path", "merge.*.driver", "mergetool.*.cmd", "mergetool.*.path",
+        "gc.recentobjectshook", "gpg.program", "gpg.*.defaultkeycommand", "gpg.*.program", "guitool.*.cmd", "hook.*.command", "imap.tunnel",
+        "init.templatedir", "instaweb.httpd", "interactive.difffilter", "man.*.cmd", "man.*.path", "merge.*.driver", "mergetool.*.cmd", "mergetool.*.path",
         "remote.*.receivepack", "remote.*.uploadpack", "remote.*.vcs", "sendemail.cccmd", "sendemail.headercmd", "sendemail.sendmailcmd",
         "sendemail.tocmd", "sendemail.*.cccmd", "sendemail.*.headercmd", "sendemail.*.sendmailcmd", "sendemail.*.tocmd", "sequence.editor", "tar.*.command", "trailer.*.cmd", "trailer.*.command", "uploadpack.packobjectshook");
 
@@ -64,7 +64,7 @@ internal static class SettingsListing
 
     private static bool RunsProgram(ConfigEntry entry)
     {
-        var (section, subsection, _) = ConfigKey.Split(entry.Key);
+        var (section, subsection, variable) = ConfigKey.Split(entry.Key);
         return section switch
         {
             // The rest is a command of git. An alias can also have its name in the subsection.
@@ -72,6 +72,10 @@ internal static class SettingsListing
             "pager" => RepositoryConfig.Boolean(entry.Value) is null,
             "core" when entry.Key == "core.fsmonitor" => RepositoryConfig.Boolean(entry.Value) is null,
             "remote" when entry.Key.EndsWith("url", StringComparison.Ordinal) => entry.Value?.StartsWith("ext::", StringComparison.Ordinal) == true,
+
+            // Git LFS has the kind of its programs in the subsection, and takes it in any case.
+            "lfs" when subsection?.StartsWith("customtransfer.", StringComparison.OrdinalIgnoreCase) == true => variable is "args" or "path",
+            "lfs" when subsection?.StartsWith("extension.", StringComparison.OrdinalIgnoreCase) == true => variable is "clean" or "smudge",
 
             // A name of a server, or the path of a program with its options.
             "sendemail" when entry.Key.EndsWith(".smtpserver", StringComparison.Ordinal) => entry.Value is ['/' or '~', ..] or [_, ':', '/' or '\\', ..],

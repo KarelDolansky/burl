@@ -655,7 +655,7 @@
         "tags": [
           "GitSettings"
         ],
-        "description": "The settings of git for all repositories: those that Burl changes, and everything that git reads, without secrets.",
+        "description": "The settings of git for all repositories: those that Burl changes, and everything that git reads, without what looks like a secret.",
         "operationId": "GetGitSettings",
         "responses": {
           "200": {
@@ -674,7 +674,7 @@
         "tags": [
           "GitSettings"
         ],
-        "description": "Changes settings in the user's config file. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take, 409 git-setting-not-changed when something else would change too or an included file overrides it, and nothing is done.",
+        "description": "Changes settings in the user's config file. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take. 409 git-setting-not-changed when something else would change too, an included file overrides it, the file has the key more than once, or another program or a running write is in the way, and nothing is done. 409 git-setting-not-checked when git could not read the settings after the change and the earlier file could not come back; the message says where it is.",
         "operationId": "ChangeGitSettings",
         "requestBody": {
           "content": {
@@ -758,7 +758,7 @@
         "tags": [
           "GitSettings"
         ],
-        "description": "Changes settings in the config of the repository. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take, 409 git-setting-not-changed when something else would change too or an included file overrides it, and nothing is done. 409 writes-not-allowed like every write.",
+        "description": "Changes settings in the config of the repository. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take. 409 git-setting-not-changed when something else would change too, an included file overrides it, the file has the key more than once, or another program or a running write is in the way, and nothing is done. 409 git-setting-not-checked when git could not read the settings after the change and the earlier file could not come back; the message says where it is. 409 writes-not-allowed and repository-locked like every write.",
         "operationId": "ChangeRepositoryGitSettings",
         "parameters": [
           {

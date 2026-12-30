@@ -93,11 +93,13 @@ internal static partial class SettingsSecrets
     }
 
     /// <summary>git writes the names in small letters. <c>core.askPass</c> is a program, and <c>http.sslCertPasswordProtected</c> yes or no.</summary>
-    [GeneratedRegex("extraheader|oauth|passcode|password(?!protected$)|passwd|passphrase|token|secret|credentials?$|(api|access|private)-?key|smtpserveroption|seed$|(?<!ask)pass$|(pwd|pw|pat)$|^(auth|key|pin)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    [GeneratedRegex("extraheader|oauth|passcode|password(?!protected$)|passwd|passphrase|token|secret|credentials?$|(api|access|private|master|session)-?key|session-?id$|smtpserveroption|seed$|(?<!ask)pass[0-9]?$|(pwd|pw|pat)[0-9]?$|(?<!save)cookies?$|creds?$|^(auth|bearer|jwt|key|pin)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex SecretName();
 
-    /// <summary>A login in a header or a command, or a token with the prefix of a known service. <c>sk-ssh-</c> is a public key.</summary>
-    [GeneratedRegex(@"authorization:|\b(bearer|basic)\s|(password|passwd|passphrase|passcode|\bpwd|\bpin|\bpin-value|token|secret|api[-_]?key)\s*[=:]|\b(gh[opusr]_|github_pat_|glpat-|xox[abeoprs]-|AKIA|ATATT|ATBB|ATCTT|AIza|npm_|pypi-(?=[a-z0-9_-]{16})|hf_|ya29\.|[rs]k_live_|sk-(?!ssh-|ecdsa-))[A-Za-z0-9]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    /// <summary>
+    /// A login in a header, a command or the parameters of a URL, a private key, or a token with the prefix of a known service. <c>sk-ssh-</c> is a public key.
+    /// </summary>
+    [GeneratedRegex(@"(authorization|cookie|\bx-auth[a-z-]*):|\b(bearer|basic)\s|(password|passwd|passphrase|passcode|\bpwd|\bpin|\bpin-value|token|secret|(api|access|account|private|secret)[-_]?key)\s*[=:]|(?<!\S)--?([a-z]+-)*(password|passwd|passphrase|passcode|token|secret|(api|access|private|secret)-?key)\s+\S|(?<!\S)(-u|--user)[\s=]\s*[^\s:]+:\S|[?&](auth|code|key|sig|signature)=|-----BEGIN [A-Z ]*PRIVATE KEY|\b(gh[opusr]_|github_pat_|gl(pat|rt|dt|cbt|ptt|ft|soat|agent|imt)-|xox[abeoprs]-|xapp-|AKIA|dckr_pat_|shpat_|dop_v1_|whsec_|tskey-|age-secret-key-|ATATT|ATBB|ATCTT|AIza|npm_|pypi-(?=[a-z0-9_-]{16})|hf_|ya29\.|[rs]k_live_|sk-(?!ssh-|ecdsa-))[A-Za-z0-9]|\b(?-i:ASIA[A-Z0-9]{12}|SG\.[A-Za-z0-9_-]{12}|hvs\.[A-Za-z0-9_-]{12}|eyJ[A-Za-z0-9_-]{12})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex SecretText();
 
     /// <summary>A value that is an address as a whole. A password in it can have spaces and quotes.</summary>

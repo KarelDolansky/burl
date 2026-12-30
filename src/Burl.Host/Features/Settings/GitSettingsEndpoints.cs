@@ -9,7 +9,8 @@ internal static class GitSettingsEndpoints
 {
     private const string Refusals =
         "Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. "
-        + "400 for a value that git does not take, 409 git-setting-not-changed when something else would change too or an included file overrides it, and nothing is done.";
+        + "400 for a value that git does not take. 409 git-setting-not-changed when something else would change too, an included file overrides it, the file has the key more than once, or another program or a running write is in the way, and nothing is done. "
+        + "409 git-setting-not-checked when git could not read the settings after the change and the earlier file could not come back; the message says where it is.";
 
     public static IEndpointRouteBuilder MapGitSettingsEndpoints(this IEndpointRouteBuilder app)
     {
@@ -17,7 +18,7 @@ internal static class GitSettingsEndpoints
 
         all.MapGet("/", (GitSettingsService settings, CancellationToken cancellationToken) => settings.ReadAsync(cancellationToken))
             .WithName("GetGitSettings")
-            .WithDescription("The settings of git for all repositories: those that Burl changes, and everything that git reads, without secrets.");
+            .WithDescription("The settings of git for all repositories: those that Burl changes, and everything that git reads, without what looks like a secret.");
 
         all.MapPost("/", ChangeAsync)
             .WithName("ChangeGitSettings")
@@ -37,7 +38,7 @@ internal static class GitSettingsEndpoints
         repo.MapPost("/", (string repoId, ChangeGitSettingsRequest request, RepositoryRegistry registry, GitSettingsService settings, CancellationToken cancellationToken) =>
                 settings.ChangeAsync(registry.Get(repoId), request.Changes, cancellationToken))
             .WithName("ChangeRepositoryGitSettings")
-            .WithDescription("Changes settings in the config of the repository. " + Refusals + " 409 writes-not-allowed like every write.");
+            .WithDescription("Changes settings in the config of the repository. " + Refusals + " 409 writes-not-allowed and repository-locked like every write.");
 
         repo.MapPost("/undo", UndoInRepositoryAsync)
             .WithName("UndoRepositoryGitSettings")

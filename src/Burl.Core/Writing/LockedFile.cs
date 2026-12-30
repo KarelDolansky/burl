@@ -5,6 +5,12 @@ namespace Burl.Core.Writing;
 /// <summary>Replaces a file of git as git does: under a lock file, which then takes its place.</summary>
 internal static class LockedFile
 {
+    /// <summary>EEXIST. The lock can be gone again before anybody looks for it.</summary>
+    private const int ErrorExists = 17;
+
+    /// <summary>ERROR_FILE_EXISTS as an HRESULT.</summary>
+    private const int WindowsErrorExists = unchecked((int)0x80070050);
+
     /// <param name="file">The file; it need not exist.</param>
     /// <param name="content">The new content.</param>
     /// <param name="ensureUnchanged">Looks at the file once nobody else can change it any more.</param>
@@ -81,7 +87,7 @@ internal static class LockedFile
         {
             return (new FileStream(temporary, options), temporary);
         }
-        catch (IOException) when (File.Exists(temporary))
+        catch (IOException exception) when (File.Exists(temporary) || exception.HResult is ErrorExists or WindowsErrorExists)
         {
             throw new RepositoryLockedException(
                 $"Another git process may be changing '{file}': '{temporary}' exists. Nothing was changed. Try again when that process has finished; if none runs, one has crashed, and you can delete the file.");

@@ -356,6 +356,41 @@ public sealed class UserSettingsTests : IDisposable
         _config.Kept.ShouldBe(0);
     }
 
+    /// <summary>git writes a new section in front of a byte order mark that is alone in the file, and cannot read it any more.</summary>
+    [Fact]
+    public async Task AFileThatGitWouldBreakIsLeftAlone()
+    {
+        _config.Text = "\uFEFF";
+
+        (await Should.ThrowAsync<SettingNotChangedException>(() => SetAsync(EditableSettingName.UserName, "Alice Example"))).Message.ShouldContain("cannot read the copy");
+
+        _config.Text.ShouldBe("\uFEFF");
+        _config.Kept.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task WhenGitChangesMoreInTheCopy_TheFileIsNotTouched()
+    {
+        _config.Text = Bob;
+        var written = File.GetLastWriteTimeUtc(_config.File);
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Writes)
+                {
+                    File.AppendAllText(Directory.EnumerateFiles(_config.State, "burl-settings-*", SearchOption.AllDirectories).Single(), "[core]\n\teditor = nano\n");
+                }
+            },
+        };
+
+        (await Should.ThrowAsync<SettingNotChangedException>(() => _config.Create(runner).ChangeAsync([new(EditableSettingName.UserName, "Alice Example")], Token))).Message.ShouldContain("differently too");
+
+        _config.Text.ShouldBe(Bob);
+        File.GetLastWriteTimeUtc(_config.File).ShouldBe(written);
+        _config.Kept.ShouldBe(0);
+    }
+
     private const string Bob = "[user]\n\tname = Bob Example\n";
 
     /// <summary>A git that cannot be started any more once the new file is there.</summary>

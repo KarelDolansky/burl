@@ -21,10 +21,18 @@ internal sealed class SettingsTrial(IGitRunner runner, string directory, string?
     public Task StartAsync(byte[]? content, CancellationToken cancellationToken) => SettingsBackupStore.WritePrivateAsync(_file, content, cancellationToken);
 
     /// <summary>The settings in the copy, without those of the files that it includes.</summary>
+    /// <exception cref="SettingNotChangedException">git cannot read the copy, for example because it wrote in front of a byte order mark.</exception>
     public async Task<IReadOnlyList<ConfigEntry>> ListAsync(CancellationToken cancellationToken)
     {
-        var result = await runner.RunAsync(RequestOf([FileOption, "--list", "--show-scope", "--show-origin", "-z"]), cancellationToken);
-        return ConfigListParser.Parse(result.StandardOutput.Span);
+        try
+        {
+            var result = await runner.RunAsync(RequestOf([FileOption, "--list", "--show-scope", "--show-origin", "-z"]), cancellationToken);
+            return ConfigListParser.Parse(result.StandardOutput.Span);
+        }
+        catch (GitCommandFailedException failed)
+        {
+            throw new SettingNotChangedException($"git cannot read the copy of the config file on which Burl tries the change: {failed.StandardError.Trim()} Nothing was changed.", failed);
+        }
     }
 
     /// <summary>Writes a setting to the copy, or takes it out.</summary>

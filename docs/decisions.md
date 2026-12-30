@@ -908,15 +908,16 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 The page `/git-settings` shows and changes the user's git config, or with `?repo=` what holds in an open repository
 (`GitSettingsService`, `/api/git-settings` and `/api/repos/{id}/git-settings`).
 
-- **An allowlist says what Burl writes** (`EditableSettings`). A setting is on it only when none of its values makes git run a
-  program or read the repository in another way. `core.bare`, `core.ignoreCase`, `extensions.*`, aliases, hooks, editors and
-  credential helpers are shown only. Every version of git gets just the settings and values that it knows, because an older one ends
-  with an error at some of the newer ones.
+- **An allowlist says what Burl writes** (`EditableSettings`). A setting is on it only when none of its values names a program or
+  makes git read the repository in another way. With signing git runs the gpg or ssh-keygen that is installed. `core.bare`,
+  `core.ignoreCase`, `extensions.*`, aliases, hooks, editors and credential helpers are shown only. Every version of git gets just
+  the settings and values that it knows, because an older one ends with an error at some of the newer ones.
 - **git edits the file, but a copy of it.** `git config --file=<copy>` changes one key in Burl's state directory, and the settings of
   the copy are compared with those of before: the same keys and values in the same order, except for the one. Only then does the
   content of the copy take the place of the file, under `<file>.lock` like git does it and with the rights of the file. Its symbolic
   links stay. After that git lists everything it reads once more, and when anything is different from what was predicted
-  (`SettingsPrediction`), the earlier file comes back.
+  (`SettingsPrediction`), the earlier file comes back. When it cannot come back, the error names the copy that Burl has kept (409
+  `git-setting-not-checked`).
 - **A change for all repositories and the writes in any of them do not mix.** A write reads the settings once, checks with them
   what git is going to do, and git reads them again for each command: with `core.autocrlf` changed during a pull, git converted
   a binary file that the check had let through. So the change waits up to 5 seconds until no write and no save runs, and is
@@ -925,7 +926,10 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last
   value holds. When a later file has the setting, nothing is written and the message names that file (409
   `git-setting-not-changed`), also when the value is in the changed file already. So does a key with several values in one
-  file, a file that only another user may write, and one that has changed in the meantime.
+  file, a file that only another user may write, one that has changed in the meantime, and one that git could not read any more
+  after the change.
+- **Some settings hold only where nothing stronger is set.** git takes `branch.<name>.rebase` instead of `pull.rebase`, and
+  `remote.<name>.prune` instead of `fetch.prune`. The change is made, and the row names those that count more (`strongerThan`).
 - **Undo brings the file back byte for byte**, only while it is exactly what Burl has written (409 `git-settings-not-undone`). The
   earlier files stay in the state directory for 30 days, readable for the user alone, since a config can contain passwords.
 - **git drops a comment on the line that it changes.** The notice after the change shows it, and Undo brings it back.
