@@ -295,9 +295,9 @@ public static class StashWriteService
             throw BinaryAsTextException.Applied(damaged);
         }
 
-        if (compared.ConvertedBefore.Where(untouched.Contains).ToList() is { Count: > 0 } unseen)
+        if (compared.Converted.Count > 0)
         {
-            throw StashNotDroppedException.NotWritten(unseen);
+            throw StashNotDroppedException.NotWritten(compared.Converted, [.. compared.Converted.Except(compared.NoLongerConverted)], session.Repository);
         }
 
         if (compared.Absent.Count > 0)

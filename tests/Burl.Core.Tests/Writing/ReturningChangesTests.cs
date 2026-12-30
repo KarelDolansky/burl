@@ -86,6 +86,24 @@ public sealed class ReturningChangesTests : IDisposable
         await ShouldBeBackAsync(repository);
     }
 
+    /// <summary>git does not track the attributes, so the commit that the abort goes back to does not have them.</summary>
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("rebase")]
+    public async Task AnAbortWithUntrackedAttributesThatWouldDamageTheChanges_IsRefused(string operation)
+    {
+        LeaveLineFeedsAlone();
+        Stop(operation, attributes: null);
+        _repository.WriteFile(".gitattributes", AllText);
+        _repository.Git("config", "core.autocrlf", "true");
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<BinaryAsTextException>(() => EndAsync("abort", repository));
+
+        failure.Damage.ShouldBe(BinaryDamage.Prevented);
+        Read(Image).ShouldBe(Old);
+    }
+
     [Theory]
     [MemberData(nameof(Steps))]
     public async Task AStepWithTheSettingsFromBefore_BringsTheChangesBack(string operation, string step)
@@ -332,6 +350,42 @@ public sealed class ReturningChangesTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    /// <summary>Until the later commit is applied the file has its old name, which the attributes do not protect.</summary>
+    [Theory]
+    [InlineData("continue")]
+    [InlineData("skip")]
+    [InlineData("abort")]
+    public async Task ARenameInALaterCommitOfTheUser_DoesNotCountBefore(string step)
+    {
+        CreateBranches("* text\nstatic/*.png -text\n", conflicts: true);
+        _repository.Git("mv", "assets", "static");
+        _repository.Commit("Move");
+        _repository.WriteFile("static/logo.png", Changed);
+        _repository.TryGit("rebase", "topic").ExitCode.ShouldBe(1);
+        File.Exists(_repository.FullPath(Image)).ShouldBeTrue();
+        Resolve();
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await EndAsync(step, repository);
+
+        Read("static/logo.png").ShouldBe(Changed);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AMergeStrategyThatTakesNothing_IsNotRefused()
+    {
+        CreateBranches(ExceptImages, theirs: AllText);
+        _repository.Git("config", "branch.main.mergeOptions", "-s ours");
+        _repository.WriteFile(Image, Changed);
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StartAsync("merge", repository);
+
+        await ShouldBeBackAsync(repository);
+        _repository.TryGit("merge-base", "--is-ancestor", "topic", "HEAD").ExitCode.ShouldBe(0);
+    }
+
     /// <summary>The other side renames the file and changes the attributes too, which an older git cannot tell before.</summary>
     [Theory]
     [InlineData("merge")]
@@ -408,6 +462,23 @@ public sealed class ReturningChangesTests : IDisposable
         _repository.Git("stash", "list").ShouldEndWith("autostash");
     }
 
+    [Fact]
+    public async Task AStashWithAFileThatIsNotWhereItWas_IsKept()
+    {
+        _repository.Git("config", "merge.directoryRenames", "true");
+        CreateBranches(ExceptImages, moves: true);
+        _repository.WriteFile("assets/new.png", Changed);
+        _repository.Git("add", "assets/new.png");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.Git("merge", "--quiet", "topic");
+
+        var failure = await Should.ThrowAsync<StashNotDroppedException>(PopAsync);
+
+        failure.Message.ShouldContain("git applied the stash, but 'assets/new.png' is not in the folder. The stash is still in the list.");
+        Read("static/new.png").ShouldBe(Changed);
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+    }
+
     /// <summary>A hook adds the attributes, which nobody can know before the write.</summary>
     [Theory]
     [InlineData("merge")]
@@ -461,15 +532,23 @@ public sealed class ReturningChangesTests : IDisposable
 
     /// <summary>The write is done then, so it must not look as if nothing had happened.</summary>
     [Theory]
-    [InlineData("merge", false)]
-    [InlineData("rebase", false)]
-    [InlineData("merge", true)]
-    [InlineData("rebase", true)]
-    public async Task ChangesThatCannotBeCompared_StayInAStash(string operation, bool runsOutOfTime)
+    [InlineData("merge", "git")]
+    [InlineData("rebase", "git")]
+    [InlineData("merge", "time")]
+    [InlineData("merge", "disk")]
+    [InlineData("rebase", "rights")]
+    public async Task ChangesThatCannotBeCompared_StayInAStash(string operation, string cause)
     {
+        Exception broken = cause switch
+        {
+            "git" => new GitCommandFailedException("git diff", 128, "fatal: broken\n"),
+            "time" => new GitTimeoutException("git diff did not finish."),
+            "disk" => new IOException("The disk is broken."),
+            _ => new UnauthorizedAccessException("The file cannot be read."),
+        };
         CreateBranches(attributes: null);
         _repository.WriteFile(Image, Changed);
-        var runner = FailsAfter(operation, "diff", runsOutOfTime ? new GitTimeoutException("git diff did not finish.") : new GitCommandFailedException("git diff", 128, "fatal: broken\n"));
+        var runner = FailsAfter(operation, "diff", broken);
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path, runner);
 
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => StartAsync(operation, repository, writer: Writers.CreateTrusting(runner: runner)));
@@ -558,7 +637,7 @@ public sealed class ReturningChangesTests : IDisposable
         Read("new.png").ShouldNotBe(Changed);
         var unseen = await Should.ThrowAsync<StashNotDroppedException>(PopAsync);
 
-        unseen.Message.ShouldContain("'new.png' has other line endings in the folder, and git does not see that. The stash is still in the list.");
+        unseen.Message.ShouldEndWith("Look at the file, and delete the stash when it is right. Otherwise delete the file in the folder and discard its deletion: git writes it again then.");
         Read(Image).ShouldBe(Changed);
         ShouldBeInAStash(Changed);
 
@@ -566,6 +645,31 @@ public sealed class ReturningChangesTests : IDisposable
         await DiscardAsync(repository, "new.png");
 
         Read("new.png").ShouldBe(Changed);
+    }
+
+    /// <summary>The new file is staged as it was, so git writes nothing, and takes the damaged one in the folder for the same.</summary>
+    [Fact]
+    public async Task AStashOfAFileThatIsStillDamaged_IsKept()
+    {
+        CreateBranches(attributes: null);
+        _repository.WriteHook("post-merge", "#!/bin/sh\n" + CallAllText);
+        _repository.WriteFile("new.png", Changed);
+        _repository.Git("add", "new.png");
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await Should.ThrowAsync<BinaryAsTextException>(() => StartAsync("merge", repository));
+
+        var failure = await Should.ThrowAsync<StashNotDroppedException>(PopAsync);
+
+        failure.Message.ShouldContain("'new.png' has other line endings in the folder than in the stash, and git does not see that. The stash is still in the list.");
+        failure.Message.ShouldEndWith("Otherwise add a line such as '*.png -text' at the end of .git/info/attributes, delete the file in the folder and discard its deletion: git writes it again then.");
+        _repository.Git("stash", "list").ShouldEndWith("autostash");
+
+        _repository.WriteFile(".git/info/attributes", "* text\n*.png -text\n").DeleteFile("new.png");
+        await DiscardAsync(repository, "new.png");
+        await PopAsync();
+
+        Read("new.png").ShouldBe(Changed);
+        _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
     /// <summary>There <c>.git</c> is a file.</summary>

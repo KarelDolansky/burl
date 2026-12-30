@@ -662,10 +662,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `Applied autostash`, also those that were renamed. When git has converted one, Burl adds the stash to the list and
   says so (409 `binary-as-text`), and also when a file is not there or the comparison fails (409 `changes-put-aside`):
   the write is done then, so it must not look like a failure of it. Known limits, where the damage is found only
-  afterwards: an abort while a `.gitattributes` that git does not track calls the files text, and a partial clone that
-  does not have the `.gitattributes` of the other side yet. The line for these cases goes to the end of
-  `.git/info/attributes`, because that counts more than every `.gitattributes` that git may check out; in a linked
-  worktree and in a submodule `.git` is a file, so the message names the whole path.
+  afterwards: an abort while a `.gitattributes` that git does not track calls the files text and the operation or the
+  changes contain another one, and a partial clone that does not have the `.gitattributes` of the other side yet. The
+  line for these cases goes to the end of `.git/info/attributes`, because that counts more than every `.gitattributes`
+  that git may check out; in a linked worktree and in a submodule `.git` is a file, so the message names the whole path.
 - **Files that are always changed.** The repository can have a file in another form than `.gitattributes` asks for: a text
   with CR LF under `* text`, a file that Git LFS should have, one from before a filter or an encoding was set. git takes
   such a file for changed as soon as it has written it, and it does not overwrite a changed file, so a stash with one of

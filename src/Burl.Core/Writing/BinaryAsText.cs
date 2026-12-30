@@ -293,9 +293,9 @@ internal static partial class BinaryAsText
 
 /// <summary>What became of contents that git has put into the working tree.</summary>
 /// <param name="Converted">The files with other line endings than the contents.</param>
-/// <param name="ConvertedBefore">Those of them that git does not convert any more. When it has not written them now, it takes them for unchanged all the same.</param>
+/// <param name="NoLongerConverted">Those of them that git would write as they are now, by the attributes of this moment.</param>
 /// <param name="Absent">The files that are not there, under a new name either.</param>
-internal sealed record WrittenComparison(IReadOnlyList<string> Converted, IReadOnlyList<string> ConvertedBefore, IReadOnlyList<string> Absent);
+internal sealed record WrittenComparison(IReadOnlyList<string> Converted, IReadOnlyList<string> NoLongerConverted, IReadOnlyList<string> Absent);
 
 /// <summary>What git did to binary files that <c>.gitattributes</c> calls text.</summary>
 public enum BinaryDamage
@@ -362,7 +362,7 @@ public sealed class BinaryAsTextException : Exception
     /// The file that counts more than every <c>.gitattributes</c>, whatever git checks out. In a linked worktree and in a
     /// submodule <c>.git</c> is not the directory that has it.
     /// </summary>
-    private static string OwnAttributesOf(RepositoryContext repository) =>
+    internal static string OwnAttributesOf(RepositoryContext repository) =>
         repository.CommonDirectory == Path.Combine(repository.WorkingTree!, ".git")
             ? ".git/info/attributes"
             : Path.Combine(repository.CommonDirectory, "info", "attributes");

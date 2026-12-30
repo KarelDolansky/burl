@@ -152,7 +152,8 @@ internal static class FilesInTheWay
             throw new MarkedFilesChangedException(unseen.Marked);
         }
 
-        await EnsureResettableAsync(session, stashes ? commit : null, cancellationToken);
+        // A strategy such as ours can leave out what the commit changes.
+        await EnsureResettableAsync(session, stashes && !settings.HasOwnOptions ? commit : null, cancellationToken);
         if (stashes)
         {
             await EnsureNothingIsOnlyStagedAsync(session, cancellationToken);

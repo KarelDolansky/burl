@@ -57,6 +57,12 @@ internal sealed record ReturningChanges(string? Commit, IReadOnlyDictionary<stri
     {
         var done = await TreeChanges.ToIndexAsync(session, stash + "^1", cancellationToken);
         var renamed = AreMoved(local, done) ? await TreeChanges.RenamesToIndexAsync(session, stash + "^1", cancellationToken) : NoNames;
+        if (rest.Any(step => step.Changes.Deleted.Intersect(renamed.Values, StringComparer.Ordinal).Any()))
+        {
+            // A later commit renames the file again, perhaps back.
+            return null;
+        }
+
         return (ChangeAttributes(done), ChangeAttributes(local)) switch
         {
             (false, false) => new ReturningChanges(Commit: null, renamed),
