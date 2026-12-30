@@ -348,7 +348,7 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
-    /// <summary>The attributes come with the commits, so the files are safe before the write and not after it.</summary>
+    /// <summary>The attributes come with the commits. An older git cannot read them, so the damage is found afterwards.</summary>
     [Theory]
     [InlineData("merge")]
     [InlineData("rebase")]
@@ -360,13 +360,17 @@ public sealed class BinaryAsTextTests : IDisposable
         var failure = await Should.ThrowAsync<BinaryAsTextException>(() => StartAsync(operation, repository));
 
         failure.Paths.ShouldBe(["logo.png"]);
-        Read("logo.png").ShouldBe(Feeds);
-        if (InstalledGit.Version >= FirstWithAttributesOfCommits)
+        if (InstalledGit.Version < FirstWithAttributesOfCommits)
         {
-            failure.Damage.ShouldBe(BinaryDamage.Prevented);
-            _repository.Git("log", "-1", "--format=%s").ShouldBe("Mine");
-            _repository.Git("stash", "list").ShouldBeEmpty();
+            failure.Damage.ShouldBe(BinaryDamage.BroughtBack);
+            _repository.Git("rev-parse", "stash@{0}:logo.png").ShouldBe(IdOf(Feeds));
+            return;
         }
+
+        failure.Damage.ShouldBe(BinaryDamage.Prevented);
+        Read("logo.png").ShouldBe(Feeds);
+        _repository.Git("log", "-1", "--format=%s").ShouldBe("Mine");
+        _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
     /// <summary>A hook adds the attributes, which nobody can know before the write.</summary>
