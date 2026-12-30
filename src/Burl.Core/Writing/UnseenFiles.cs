@@ -67,7 +67,8 @@ internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IRead
     public static string? ObstacleOf(string workingTree, string file) =>
         FilesInTheWay.Find(workingTree, file) is { } found && (found != file || FileType.Of(Path.Combine(workingTree, file)) == FileKind.Directory) ? found : null;
 
-    private static bool IsFile(string workingTree, string path) =>
+    /// <summary>Whether there is a file or link at the path, and every directory of it is one.</summary>
+    public static bool IsFile(string workingTree, string path) =>
         FileType.Of(Path.Combine(workingTree, path)) is FileKind.Regular or FileKind.SymbolicLink && FilesInTheWay.Find(workingTree, path) == path;
 
     /// <summary>The paths of <c>--raw</c> that have no file: deleted, in conflict, or a repository of their own now.</summary>

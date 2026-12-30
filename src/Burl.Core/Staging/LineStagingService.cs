@@ -33,6 +33,7 @@ public static class LineStagingService
 
     /// <summary>Puts the selected lines of the file's staged changes back to HEAD; the working tree stays.</summary>
     /// <inheritdoc cref="StageLinesAsync"/>
+    /// <exception cref="FilesInTheWayException">The file was deleted after it was staged, and the lines would be nowhere.</exception>
     public static Task UnstageLinesAsync(RepositoryWriter writer, RepositoryContext repository, string path, LineSelection selection, CancellationToken cancellationToken) =>
         RunAsync(writer, repository, path, selection, LineStagingDirection.Unstage, cancellationToken);
 
@@ -56,6 +57,11 @@ public static class LineStagingService
                 if (direction == LineStagingDirection.Stage && await repository.UnstorableFiles.FindAsync(session, [path], token) is { Paths.Count: > 0 } leftOut)
                 {
                     throw new StagedOtherwiseException([], [], leftOut);
+                }
+
+                if (direction == LineStagingDirection.Unstage)
+                {
+                    await FilesInTheWay.EnsureNoneIsOnlyStagedAsync(session, [path], token);
                 }
 
                 var algorithm = await DiffService.GetAlgorithmAsync(repository, token);

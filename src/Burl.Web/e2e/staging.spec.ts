@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from './burl';
 
@@ -417,6 +417,37 @@ test('unstages both sides of a rename', async ({ openBurl, fixtureRepository }) 
 
   await expect(list.getByText(/^Staged/)).toBeHidden();
   expect(status(fixtureRepository)).toEqual([' D README.md', '?? GUIDE.md']);
+});
+
+test('keeps the staged content of a file that is deleted, until its deletion is discarded or staged', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  git(fixtureRepository, 'stash', 'push', '--quiet', '--include-untracked');
+  const file = join(fixtureRepository, 'plan.txt');
+  writeFileSync(file, 'only copy\n');
+  git(fixtureRepository, 'add', 'plan.txt');
+  rmSync(file);
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const rows = list.getByRole('option', { name: /plan\.txt/ });
+  await expect(rows).toHaveCount(2);
+
+  await rows.first().hover();
+  await list.getByRole('button', { name: 'Unstage plan.txt' }).click();
+  await expect(page.getByRole('alert')).toContainText('discard the deletion');
+  expect(status(fixtureRepository)).toEqual(['AD plan.txt']);
+
+  await rows.last().click();
+  await page.keyboard.press('Delete');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
+  await expect(rows).toHaveCount(1);
+  expect(readFileSync(file, 'utf8')).toBe('only copy\n');
+
+  await rows.hover();
+  await list.getByRole('button', { name: 'Unstage plan.txt' }).click();
+  await expect(list.getByText(/^Untracked\s*1/)).toBeVisible();
+  expect(status(fixtureRepository)).toEqual(['?? plan.txt']);
 });
 
 test('stages one file after another without waiting', async ({ openBurl, fixtureRepository }) => {

@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.16.1] - 2026-12-31
+
+### Bug fixes
+
+- **staging:** Keep the staged content of a file that was deleted since: unstaging it, or staging another file in its place, dropped the only copy
+
 ## [1.16.0] - 2026-12-30
 
 ### Features

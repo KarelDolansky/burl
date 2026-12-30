@@ -24,6 +24,7 @@ public static class StagingService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
+    /// <exception cref="FilesInTheWayException">git would drop another staged file that the folder does not have any more; nothing is staged.</exception>
     /// <exception cref="StagedOtherwiseException">Some paths are not staged as they are in the working tree, or not at all; the others are.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(
@@ -35,6 +36,7 @@ public static class StagingService
                 var unstorable = session.Repository.UnstorableFiles;
                 var leftOut = await unstorable.FindAsync(session, validated, token);
                 IReadOnlyList<string> staged = [.. validated.Except(leftOut.Paths, StringComparer.Ordinal)];
+                await FilesInTheWay.EnsureNoneIsReplacedInIndexAsync(session, staged, token);
                 var added = await StageExistingAsync(session, staged, token);
                 await StageSubmodulesAsync(session, staged, token);
                 await unstorable.StayKnownAsync(session, staged, token);
@@ -44,6 +46,7 @@ public static class StagingService
 
     /// <summary>Puts the index entries of the paths back to HEAD (removes them before the first commit); HEAD stays.</summary>
     /// <inheritdoc cref="StageAsync"/>
+    /// <exception cref="FilesInTheWayException">A file was deleted after it was staged, and what is staged would be nowhere.</exception>
     /// <exception cref="HeadUnreadableException">git cannot read HEAD, and would remove the entries as before the first commit.</exception>
     public static Task UnstageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(writer, repository, paths, UnstageAsync, cancellationToken);
@@ -85,11 +88,14 @@ public static class StagingService
         return writer.RunAsync(repository, (session, token) => write(session, validated, token), cancellationToken);
     }
 
-    private static async Task UnstageAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+    private static async Task UnstageAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        await FilesInTheWay.EnsureNoneIsOnlyStagedAsync(session, paths, cancellationToken);
         await session.RunOnPathsAsync(
             ["reset", "--quiet"],
             await EveryChange.IsStagedAsync(session.Repository, paths, cancellationToken) ? EveryChange.Paths : paths,
             cancellationToken);
+    }
 
     /// <summary>
     /// git stages none of the paths when one of them is gone, so it runs again with those that are left. It refuses files

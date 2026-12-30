@@ -130,6 +130,21 @@ public sealed class LineStagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UnstageLinesAsync_KeepsTheLinesOfADeletedFile()
+    {
+        var staged = "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
+        _repository.WriteFile("a.txt", staged).Git("add", "a.txt");
+        _repository.DeleteFile("a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await StagedHunksAsync(context);
+
+        (await Should.ThrowAsync<FilesInTheWayException>(() => LineStagingService.UnstageLinesAsync(Writer, context, "a.txt", Whole(hunks, 0), Token)))
+            .Kind.ShouldBe(InTheWay.DeletedSinceStaged);
+
+        Index().ShouldBe(staged);
+    }
+
+    [Fact]
     public async Task UnstageLinesAsync_UnstagesARemovalOnly()
     {
         _repository.WriteFile("a.txt", "one\nthree\nfour\nfive\nsix\nseven\neight\nNINE\n");

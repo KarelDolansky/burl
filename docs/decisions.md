@@ -298,11 +298,16 @@ for them (`SchemaReferenceIds`).
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
 - **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`
-  has no HEAD to restore from; with paths, `reset` never moves HEAD.
+  has no HEAD to restore from; with paths, `reset` never moves HEAD. When a file was deleted after it was staged, the index
+  has its only copy, and git drops it without a word. So such a file stays staged (409 `files-in-the-way`, nothing is
+  unstaged), also when only some of its lines are to be unstaged: discarding the deletion brings the file back, and staging the
+  deletion gives it up. A file that was changed since is unstaged as git does it, because the folder has it.
 - **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
   sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
   ones, or with `--sparse`. Since 2.54 git leaves out submodules with `ignore = all` without an error, so in a repository
-  with `.gitmodules` those among the paths are staged once more with `--force`.
+  with `.gitmodules` those among the paths are staged once more with `--force`. When a file has taken the place of a folder,
+  or a folder that of a file, git takes what was staged there out of the index. If the folder does not have that file any more
+  and the user did not choose it too, nothing is staged (409 `files-in-the-way`).
 - **A thousand paths or more.** git compares every path with every index entry: 9 s to stage and 7 s to unstage 30,000
   files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
   the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:

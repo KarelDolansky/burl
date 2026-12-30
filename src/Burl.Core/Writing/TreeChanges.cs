@@ -76,6 +76,13 @@ internal sealed record TreeChanges(
         return Parse(result.StandardOutput.Span)[0].Changes;
     }
 
+    /// <summary>What is staged: what changes from HEAD to the index, before the first commit everything in it.</summary>
+    public static async Task<TreeChanges> StagedAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", "--cached", .. Format, "--"], cancellationToken);
+        return Parse(result.StandardOutput.Span)[0].Changes;
+    }
+
     /// <summary>What changes when the index goes back to a commit.</summary>
     public static async Task<TreeChanges> FromIndexAsync(WriteSession session, string to, CancellationToken cancellationToken)
     {
