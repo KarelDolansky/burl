@@ -31,7 +31,8 @@ internal sealed class SettingsTrial(IGitRunner runner, string directory, string?
         }
         catch (GitCommandFailedException failed)
         {
-            throw new SettingNotChangedException($"git cannot read the copy of the config file on which Burl tries the change: {failed.StandardError.Trim()} Nothing was changed.", failed);
+            var reason = failed.StandardError.Trim().Replace($"file {_file}", "the copy", StringComparison.Ordinal);
+            throw new SettingNotChangedException($"With this change git could not read the config file any more. It said about a copy with the change: {reason}. Nothing was changed.", failed);
         }
     }
 

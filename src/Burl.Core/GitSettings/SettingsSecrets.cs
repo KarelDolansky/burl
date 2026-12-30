@@ -35,7 +35,7 @@ internal static partial class SettingsSecrets
         }
 
         var (section, _, variable) = ConfigKey.Split(entry.Key);
-        if (value.Length > MaxLength || SecretName().IsMatch(variable) || (!IsNameOfAPerson(section, variable) && SecretText().IsMatch(value)))
+        if (value.Length > MaxLength || (SecretName().IsMatch(variable) && !IsWordOfATrailer(section, variable)) || (!IsNameOfAPerson(section, variable) && SecretText().IsMatch(value)))
         {
             return null;
         }
@@ -57,6 +57,9 @@ internal static partial class SettingsSecrets
         : $"{section}.{WithoutLogins(subsection)}.{variable}";
 
     private static bool IsNameOfAPerson(string section, string variable) => variable == "name" && section is "user" or "author" or "committer";
+
+    /// <summary><c>trailer.sign.key</c> is what stands in the message, such as <c>Signed-off-by</c>.</summary>
+    private static bool IsWordOfATrailer(string section, string variable) => section == "trailer" && variable == "key";
 
     /// <summary>The text without user names and passwords in front of the name of a server.</summary>
     private static string WithoutLogins(string text) =>
@@ -93,13 +96,13 @@ internal static partial class SettingsSecrets
     }
 
     /// <summary>git writes the names in small letters. <c>core.askPass</c> is a program, and <c>http.sslCertPasswordProtected</c> yes or no.</summary>
-    [GeneratedRegex("extraheader|oauth|passcode|password(?!protected$)|passwd|passphrase|token|secret|credentials?$|(api|access|private|master|session)-?key|session-?id$|smtpserveroption|seed$|(?<!ask)pass[0-9]?$|(pwd|pw|pat)[0-9]?$|(?<!save)cookies?$|creds?$|^(auth|bearer|jwt|key|pin)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    [GeneratedRegex("extraheader|oauth|passcode|password(?!protected$)|passwd|passphrase|token|secret|credentials?$|(api|access|auth|encryption|license|master|private|session)-?key|session(-?id)?$|smtpserveroption|seed$|(?<!ask)pass[0-9]?$|(pwd|pw|pat)[0-9]?$|(?<!save)cookies?$|creds?$|^(auth|bearer|jwt|key|pin)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex SecretName();
 
     /// <summary>
     /// A login in a header, a command or the parameters of a URL, a private key, or a token with the prefix of a known service. <c>sk-ssh-</c> is a public key.
     /// </summary>
-    [GeneratedRegex(@"(authorization|cookie|\bx-auth[a-z-]*):|\b(bearer|basic)\s|(password|passwd|passphrase|passcode|\bpwd|\bpin|\bpin-value|token|secret|(api|access|account|private|secret)[-_]?key)\s*[=:]|(?<!\S)--?([a-z]+-)*(password|passwd|passphrase|passcode|token|secret|(api|access|private|secret)-?key)\s+\S|(?<!\S)(-u|--user)[\s=]\s*[^\s:]+:\S|[?&](auth|code|key|sig|signature)=|-----BEGIN [A-Z ]*PRIVATE KEY|\b(gh[opusr]_|github_pat_|gl(pat|rt|dt|cbt|ptt|ft|soat|agent|imt)-|xox[abeoprs]-|xapp-|AKIA|dckr_pat_|shpat_|dop_v1_|whsec_|tskey-|age-secret-key-|ATATT|ATBB|ATCTT|AIza|npm_|pypi-(?=[a-z0-9_-]{16})|hf_|ya29\.|[rs]k_live_|sk-(?!ssh-|ecdsa-))[A-Za-z0-9]|\b(?-i:ASIA[A-Z0-9]{12}|SG\.[A-Za-z0-9_-]{12}|hvs\.[A-Za-z0-9_-]{12}|eyJ[A-Za-z0-9_-]{12})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"authorization:|\bcookie:\s*[^\s=]+=|\bx-(auth|key)[a-z-]*:|\b(bearer|basic)\s|(password|passwd|passphrase|passcode|\bpwd|\bpin|\bpin-value|token|secret|(api|access|account|private|secret)[-_]?key)\s*[=:]|(?<!\S)[""']?--?([a-z]+[-_])*(password|passwd|passphrase|passcode|pass|pwd|pat|token|secret|(api|access|private|secret)[-_]?key)[""']?\s+\S|(?<!\S)(-u|--user)[\s=]\s*(?!git@|HEAD:|[a-z]:[\\/]|\d+:\d+(\s|$)|\$\w+:\$)[^\s:]+:(?!//)\S|[?&]([a-z]+-)*(auth|code|key|sig|signature)=|-----BEGIN [A-Z ]*PRIVATE KEY|\b(gh[opusr]_|github_pat_|gl(pat|rt|dt|cbt|ptt|ft|soat|agent|imt)-|xox[abeoprs]-|xapp-(?=[0-9])|AKIA|dckr_pat_|shpat_|dop_v1_|whsec_|tskey-|age-secret-key-|ATATT|ATBB|ATCTT|AIza|npm_|pypi-(?=[a-z0-9_-]{16})|hf_|ya29\.|[rs]k_live_|sk-(?!ssh-|ecdsa-))[A-Za-z0-9]|\b(?-i:ASIA[A-Z0-9]{12}|SG\.[A-Za-z0-9_-]{12}|hvs\.[A-Za-z0-9_-]{12}|eyJ[A-Za-z0-9_-]{12})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex SecretText();
 
     /// <summary>A value that is an address as a whole. A password in it can have spaces and quotes.</summary>

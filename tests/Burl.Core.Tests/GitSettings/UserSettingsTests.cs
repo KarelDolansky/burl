@@ -362,7 +362,7 @@ public sealed class UserSettingsTests : IDisposable
     {
         _config.Text = "\uFEFF";
 
-        (await Should.ThrowAsync<SettingNotChangedException>(() => SetAsync(EditableSettingName.UserName, "Alice Example"))).Message.ShouldContain("cannot read the copy");
+        (await Should.ThrowAsync<SettingNotChangedException>(() => SetAsync(EditableSettingName.UserName, "Alice Example"))).Message.ShouldContain("bad config line 3 in the copy. Nothing was changed.");
 
         _config.Text.ShouldBe("\uFEFF");
         _config.Kept.ShouldBe(0);

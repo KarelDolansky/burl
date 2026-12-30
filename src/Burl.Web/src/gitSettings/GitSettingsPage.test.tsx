@@ -642,8 +642,11 @@ describe('GitSettingsPage', () => {
     await row.findByRole('button', { name: 'Removing…' });
     answer?.();
     const notice = within(await screen.findByRole('region', { name: 'Changed' }));
-    await row.findByRole('button', { name: 'Remove' });
+    fireEvent.click(await row.findByRole('button', { name: 'Remove' }));
+    await row.findByRole('button', { name: 'Removing…' });
     const undo = notice.getByRole('button', { name: 'Undo' });
+    answer?.();
+    await row.findByRole('button', { name: 'Remove' });
     fireEvent.click(undo);
     await notice.findByRole('button', { name: 'Undoing…' });
     expect(row.getByRole('button', { name: 'Remove' })).toBeTruthy();
