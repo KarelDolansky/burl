@@ -30,17 +30,22 @@ public enum RemoteBranchState
 /// <param name="Branch">The branch; it has the same name on the remote.</param>
 /// <param name="Commit">Full id of its last commit, which the push takes to be sure that nothing else is sent.</param>
 /// <param name="Addresses">Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens.</param>
+/// <param name="FetchAddress">Where git fetches from, when it pushes to another address too: what is known of the remote comes from there. Else null.</param>
 /// <param name="State">What the remote had.</param>
 /// <param name="TrackingBranch">Short name of the branch that stands for the remote one here; null when the configuration has none.</param>
-/// <param name="Commits">The commits that the remote branch, or a remote without that branch, did not have.</param>
-/// <param name="SendsTags">git also sends the annotated tags of the commits (<c>push.followTags</c>).</param>
+/// <param name="Commits">
+/// The commits that the remote branch, or a remote without that branch, did not have; null when git cannot tell. Branches that
+/// were deleted on the remote count as there until they are pruned here.
+/// </param>
+/// <param name="SendsTags">git also sends the annotated tags in the history of the branch (<c>push.followTags</c>).</param>
 public sealed record PushPreview(
     string Branch,
     string Commit,
     IReadOnlyList<string> Addresses,
+    string? FetchAddress,
     RemoteBranchState State,
     string? TrackingBranch,
-    CommitList Commits,
+    CommitList? Commits,
     bool SendsTags)
 {
     private const string LocalBranches = "refs/heads/";
@@ -72,8 +77,9 @@ public sealed record PushPreview(
         var source = LocalBranches + branch;
         var commit = await ResolveAsync(source) ?? throw new NoCurrentBranchException();
 
-        var addresses = await ReadAsync(["remote", "get-url", "--push", "--all", remote]);
-        var tracking = FetchTargets.TrackingRefOf(config, remote, source);
+        var pushed = await AddressesAsync(["remote", "get-url", "--push", "--all", remote]);
+        var fetched = await AddressesAsync(["remote", "get-url", "--all", remote]) is [var first, ..] ? first : null;
+        var tracking = FetchTargets.TrackingRefOf(config, remote, source) is { } target && target.StartsWith(RemoteBranches, StringComparison.Ordinal) ? target : null;
         IReadOnlyList<string> known;
         RemoteBranchState state;
         if (tracking is not null && await ResolveAsync(tracking) is { } there)
@@ -92,11 +98,33 @@ public sealed record PushPreview(
         return new PushPreview(
             branch,
             commit,
-            [.. Encoding.UTF8.GetString(addresses.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(RemoteUrl.WithoutCredentials).Distinct(StringComparer.Ordinal)],
+            pushed,
+            pushed.Any(address => address != fetched) ? fetched : null,
             state,
-            tracking?.StartsWith(RemoteBranches, StringComparison.Ordinal) == true ? tracking[RemoteBranches.Length..] : null,
-            await CommitList.ReadAsync(ReadAsync, [commit, "--not", .. known]),
+            tracking?[RemoteBranches.Length..],
+            await CommitsAsync(),
             config.LastOrDefault(entry => entry.Key == "push.followtags") is { } tags && RepositoryConfig.IsTrue(tags.Value));
+
+        async Task<IReadOnlyList<string>> AddressesAsync(IReadOnlyList<string> arguments) =>
+        [
+            .. Encoding.UTF8.GetString((await ReadAsync(arguments)).StandardOutput.Span)
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(RemoteUrl.WithoutCredentials)
+                .Distinct(StringComparer.Ordinal),
+        ];
+
+        // A damaged ref of the remote stops this command, but not the push.
+        async Task<CommitList?> CommitsAsync()
+        {
+            try
+            {
+                return await CommitList.ReadAsync(ReadAsync, [commit, "--not", .. known]);
+            }
+            catch (GitCommandFailedException)
+            {
+                return null;
+            }
+        }
 
         async Task<IReadOnlyList<string>> FetchedAsync()
         {

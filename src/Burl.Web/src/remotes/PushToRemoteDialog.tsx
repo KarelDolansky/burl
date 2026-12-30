@@ -17,27 +17,34 @@ function explainBranch({ state, branch }: PushPreview, remote: string): string {
     case 'Missing':
       return `At the last fetch, ${remote} had no branch of this name. The push creates it.`;
     case 'Behind':
-      return `The branch is on ${remote} already. The push adds your new commits to it.`;
+      return `At the last fetch, the branch was on ${remote} already. The push adds your new commits to it.`;
     case 'Same':
-      return `The branch is on ${remote} already, with the same commits.`;
+      return `At the last fetch, the branch was on ${remote} already, with the same commits.`;
     case 'HasOthers':
-      return `The branch is on ${remote} already, with commits that ${branch} does not have here. git will refuse the push.`;
+      return `At the last fetch, the branch on ${remote} had commits that ${branch} does not have here. git refuses the push while it has them.`;
     default:
       return `Burl does not know whether ${remote} has a branch of this name, because it was not fetched yet. The push creates it, or adds your commits to it.`;
   }
 }
 
-function explainCommits({ state, commits: { count } }: PushPreview, remote: string): string {
+function explainCommits({ state, commits }: PushPreview, remote: string): string {
+  if (commits === null) {
+    return `Burl cannot tell which commits ${remote} does not have.`;
+  }
+  const isNew = state === 'Missing' || state === 'Unknown';
+  if (commits.count === 0) {
+    return isNew
+      ? `At the last fetch, ${remote} had all commits of the branch.`
+      : 'There are no new commits.';
+  }
+  const count = commitCount(commits.count);
   switch (state) {
-    case 'Missing':
     case 'Unknown':
-      return count === 0
-        ? `${remote} has all commits of the branch already.`
-        : `${commitCount(count)}${state === 'Missing' ? ` that ${remote} does not have` : `, unless ${remote} has them already`}:`;
+      return `${count}, unless ${remote} has them already:`;
+    case 'Missing':
+      return `${count} that ${remote} did not have:`;
     default:
-      return count === 0
-        ? 'There are no new commits.'
-        : `${commitCount(count)} that the branch there does not have:`;
+      return `${count} that the branch there did not have:`;
   }
 }
 
@@ -67,10 +74,26 @@ function Destination({
       </dl>
       <p>{visibleText(explainBranch(preview, remote))}</p>
       <p className="font-semibold">{visibleText(explainCommits(preview, remote))}</p>
-      {preview.commits.count > 0 && <CommitLines commits={preview.commits} label="Commits to push" />}
+      {preview.commits !== null && preview.commits.count > 0 && (
+        <CommitLines commits={preview.commits} label="Commits to push" />
+      )}
+      {preview.state === 'Missing' && preview.commits !== null && (
+        <p className="text-muted">
+          A branch that was deleted on {visibleText(remote)} still counts here until it is pruned. git sends
+          its commits too then.
+        </p>
+      )}
+      {preview.fetchAddress !== null && (
+        <p>
+          Burl compared the branch with what was fetched from{' '}
+          <span className="font-mono text-small">{visibleText(preview.fetchAddress)}</span>. If the address of
+          the push is another repository, it can lack more commits.
+        </p>
+      )}
       {preview.sendsTags && (
         <p>
-          git also sends the annotated tags of these commits, because <code>push.followTags</code> is set.
+          git also sends all annotated tags in the history of the branch that {visibleText(remote)} does not
+          have, because <code>push.followTags</code> is set.
         </p>
       )}
       {hasUncommitted && <p>Your uncommitted changes are not sent.</p>}
@@ -98,7 +121,7 @@ export function PushToRemoteDialog({
     queryKey: queryKeys.remotes(repoId),
     queryFn: ({ signal }) => listRemotes(repoId, signal),
   });
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(question.remote);
   const names = remotes.data?.map(({ name }) => name) ?? [];
   const selected = chosen ?? (names.includes('origin') ? 'origin' : (names[0] ?? null));
   const preview = useQuery({

@@ -30,8 +30,14 @@ export type RemoteOperations = ReturnType<typeof useRemoteOperations>;
 /** A question the user answers before the operation goes on. The answer is meant for `branch` only. */
 export type RemoteQuestion =
   | { kind: 'diverged'; branch: string }
-  /** `hasMoved`: the user agreed to a push already, but the branch was at another commit then. */
-  | { kind: 'upstream-missing'; branch: string; upstream: string | null; hasMoved: boolean }
+  /** `hasMoved`: the user agreed to a push to `remote` already, but the branch was at another commit then. */
+  | {
+      kind: 'upstream-missing';
+      branch: string;
+      upstream: string | null;
+      hasMoved: boolean;
+      remote: string | null;
+    }
   /** `remote` is where the push was asked to go; null: the branch's own remote. */
   | {
       kind: 'push-rejected';
@@ -123,13 +129,14 @@ export function useRemoteOperations(repoId: string) {
                   branch,
                   upstream: problem?.upstream ?? null,
                   hasMoved: false,
+                  remote: null,
                 });
                 return;
               case 'branch-moved':
                 if (answered?.kind !== 'upstream-missing') {
                   break;
                 }
-                setQuestion({ ...answered, hasMoved: true });
+                setQuestion({ ...answered, hasMoved: true, remote });
                 return;
               case 'push-rejected':
                 if (problem?.reason !== 'remote-rejected' && problem?.reason !== 'other') {

@@ -31,11 +31,14 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
     /// <param name="config">The configuration.</param>
     /// <param name="remote">The remote.</param>
     /// <param name="branch">The full name of the branch there.</param>
-    /// <returns>The full name of the ref; null when the configuration has no place for the branch.</returns>
-    public static string? TrackingRefOf(IReadOnlyList<ConfigEntry> config, string remote, string branch) =>
-        config.Where(entry => entry.Key == $"remote.{remote}.fetch" && entry.Value is not null)
-            .Select(entry => TrackingRefBy(entry.Value!, branch))
-            .FirstOrDefault(tracking => tracking is not null);
+    /// <returns>The full name of the ref; null when the configuration has no place for the branch, or leaves it out.</returns>
+    public static string? TrackingRefOf(IReadOnlyList<ConfigEntry> config, string remote, string branch)
+    {
+        var refspecs = config.Where(entry => entry.Key == $"remote.{remote}.fetch").Select(entry => entry.Value).OfType<string>().ToList();
+        return refspecs.Any(refspec => refspec.StartsWith('^') && MatchOf(refspec[1..], branch) is not null)
+            ? null
+            : refspecs.Select(refspec => TrackingRefBy(refspec, branch)).FirstOrDefault(tracking => tracking is not null);
+    }
 
     /// <summary>The names or patterns in <c>refs/remotes/</c> of all that a fetch gets from the remote.</summary>
     public static IEnumerable<string> TrackingOf(IReadOnlyList<ConfigEntry> config, string remote) =>
@@ -48,17 +51,22 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
             return null;
         }
 
-        var source = refspec[..refspec.LastIndexOf(':')].TrimStart('+');
-        if (source.IndexOf('*', StringComparison.Ordinal) is not (>= 0 and var star))
+        return MatchOf(refspec[..refspec.LastIndexOf(':')].TrimStart('+'), branch) is { } match ? target.Replace("*", match, StringComparison.Ordinal) : null;
+    }
+
+    /// <summary>What the star of a pattern stands for in a name, empty for a pattern without one; null when the name does not match.</summary>
+    private static string? MatchOf(string pattern, string name)
+    {
+        if (pattern.IndexOf('*', StringComparison.Ordinal) is not (>= 0 and var star))
         {
-            return source == branch ? target : null;
+            return pattern == name ? "" : null;
         }
 
-        var (before, after) = (source[..star], source[(star + 1)..]);
-        return branch.Length >= before.Length + after.Length
-            && branch.StartsWith(before, StringComparison.Ordinal)
-            && branch.EndsWith(after, StringComparison.Ordinal)
-                ? target.Replace("*", branch[before.Length..^after.Length], StringComparison.Ordinal)
+        var (before, after) = (pattern[..star], pattern[(star + 1)..]);
+        return name.Length >= before.Length + after.Length
+            && name.StartsWith(before, StringComparison.Ordinal)
+            && name.EndsWith(after, StringComparison.Ordinal)
+                ? name[before.Length..^after.Length]
                 : null;
     }
 

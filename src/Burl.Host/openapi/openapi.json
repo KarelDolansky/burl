@@ -8393,6 +8393,7 @@
           "branch",
           "commit",
           "addresses",
+          "fetchAddress",
           "state",
           "trackingBranch",
           "commits",
@@ -8415,6 +8416,13 @@
             },
             "description": "Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens."
           },
+          "fetchAddress": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where git fetches from, when it pushes to another address too: what is known of the remote comes from there. Else null."
+          },
           "state": {
             "description": "What the remote had.",
             "$ref": "#/components/schemas/RemoteBranchState"
@@ -8427,12 +8435,19 @@
             "description": "Short name of the branch that stands for the remote one here; null when the configuration has none."
           },
           "commits": {
-            "description": "The commits that the remote branch, or a remote without that branch, did not have.",
-            "$ref": "#/components/schemas/CommitList"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The commits that the remote branch, or a remote without that branch, did not have; null when git cannot tell. Branches that\nwere deleted on the remote count as there until they are pruned here.",
+                "$ref": "#/components/schemas/CommitList"
+              }
+            ]
           },
           "sendsTags": {
             "type": "boolean",
-            "description": "git also sends the annotated tags of the commits (`push.followTags`)."
+            "description": "git also sends the annotated tags in the history of the branch (`push.followTags`)."
           }
         },
         "description": "What a push of the current branch to a remote would do. It only reads this repository and asks no server."

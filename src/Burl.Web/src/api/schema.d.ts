@@ -3486,13 +3486,14 @@ export interface components {
       commit: string;
       /** @description Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens. */
       addresses: string[];
+      /** @description Where git fetches from, when it pushes to another address too: what is known of the remote comes from there. Else null. */
+      fetchAddress: null | string;
       /** @description What the remote had. */
       state: components['schemas']['RemoteBranchState'];
       /** @description Short name of the branch that stands for the remote one here; null when the configuration has none. */
       trackingBranch: null | string;
-      /** @description The commits that the remote branch, or a remote without that branch, did not have. */
-      commits: components['schemas']['CommitList'];
-      /** @description git also sends the annotated tags of the commits (`push.followTags`). */
+      commits: null | components['schemas']['CommitList'];
+      /** @description git also sends the annotated tags in the history of the branch (`push.followTags`). */
       sendsTags: boolean;
     };
     PushRequest: {

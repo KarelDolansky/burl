@@ -64,6 +64,7 @@ function preview(changes: Partial<PushPreview> = {}): PushPreview {
     branch: 'topic',
     commit: 'c'.repeat(40),
     addresses: ['https://example.com/repo.git'],
+    fetchAddress: null,
     state: 'Missing',
     trackingBranch: 'origin/topic',
     commits: {
@@ -391,10 +392,11 @@ describe('RemoteControls', () => {
       [`GET /api/repos/${repoId}/push/preview`]: ({ url }) =>
         json(
           new URL(url).searchParams.get('remote') === 'origin'
-            ? preview({ commits: { ...preview().commits, count: 3 }, sendsTags: true })
+            ? preview({ commits: { count: 3, latest: preview().commits?.latest ?? [] }, sendsTags: true })
             : preview({
                 state: 'HasOthers',
                 addresses: ['/srv/one.git', '/srv/two.git'],
+                fetchAddress: '/srv/backup.git',
                 commits: { count: 0, latest: [] },
               }),
         ),
@@ -407,8 +409,10 @@ describe('RemoteControls', () => {
     expect(dialog.textContent).toContain('topic tracks origin/other, which has another name.');
     expect(dialog.textContent).toContain('https://example.com/repo.git');
     expect(dialog.textContent).toContain('The push creates it.');
-    expect(dialog.textContent).toContain('3 commits that origin does not have:');
+    expect(dialog.textContent).toContain('3 commits that origin did not have:');
     expect(dialog.textContent).toContain('push.followTags');
+    expect(dialog.textContent).toContain('A branch that was deleted on origin still counts here');
+    expect(dialog.textContent).not.toContain('Burl compared');
     expect(dialog.textContent).toContain('Nothing on origin is replaced or deleted.');
     const listed = within(within(dialog).getByRole('list', { name: 'Commits to push' })).getAllByRole(
       'listitem',
@@ -422,10 +426,11 @@ describe('RemoteControls', () => {
       target: { value: 'backup' },
     });
     await waitFor(() => {
-      expect(dialog.textContent).toContain('git will refuse the push.');
+      expect(dialog.textContent).toContain('git refuses the push while it has them.');
     });
     expect(dialog.textContent).toContain('/srv/one.git');
     expect(dialog.textContent).toContain('/srv/two.git');
+    expect(dialog.textContent).toContain('what was fetched from /srv/backup.git.');
     expect(dialog.textContent).toContain('There are no new commits.');
     expect(dialog.textContent).not.toContain('push.followTags');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Push' }));
@@ -448,19 +453,26 @@ describe('RemoteControls', () => {
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
       [`GET /api/repos/${repoId}/remotes`]: () =>
-        json([{ name: 'origin', url: 'https://example.com/repo.git' }]),
-      [`GET /api/repos/${repoId}/push/preview`]: () => json(preview({ commit, state: 'Unknown' })),
+        json([
+          { name: 'fork', url: 'https://example.com/fork.git' },
+          { name: 'origin', url: 'https://example.com/repo.git' },
+        ]),
+      [`GET /api/repos/${repoId}/push/preview`]: () =>
+        json(preview({ commit, state: 'Unknown', commits: null })),
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
         () => problem(409, 'branch-moved', 'Branch moved', { branch: 'topic' }),
-        () => json({ remote: 'origin', branch: 'topic', upToDate: false }),
+        () => json({ remote: 'fork', branch: 'topic', upToDate: false }),
       ]),
     });
     renderControls();
 
     const first = await openPushDialog();
-    expect(within(first).queryByRole('combobox')).toBeNull();
-    expect(first.textContent).toContain('Burl does not know whether origin has a branch of this name');
+    fireEvent.change(within(first).getByRole('combobox', { name: 'Remote' }), { target: { value: 'fork' } });
+    await waitFor(() => {
+      expect(first.textContent).toContain('Burl does not know whether fork has a branch of this name');
+    });
+    expect(first.textContent).toContain('Burl cannot tell which commits fork does not have.');
     expect(first.textContent).not.toContain('Nothing was pushed');
     commit = 'd'.repeat(40);
     fireEvent.click(within(first).getByRole('button', { name: 'Push' }));
@@ -479,8 +491,8 @@ describe('RemoteControls', () => {
     await waitFor(() => {
       expect(bodies).toHaveLength(3);
     });
-    expect(bodies[1]).toMatchObject({ commit: 'c'.repeat(40) });
-    expect(bodies[2]).toMatchObject({ commit: 'd'.repeat(40) });
+    expect(bodies[1]).toMatchObject({ remote: 'fork', commit: 'c'.repeat(40) });
+    expect(bodies[2]).toMatchObject({ remote: 'fork', commit: 'd'.repeat(40) });
   });
 
   it('pushes nothing while it cannot say what the push sends', async () => {
