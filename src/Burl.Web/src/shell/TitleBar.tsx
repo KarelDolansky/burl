@@ -85,6 +85,28 @@ function contextMenuHandlers(open: (position: MenuPosition) => void) {
   };
 }
 
+/**
+ * Calls `action` for a click with the middle mouse button, instead of what the browser does then: it opens the link in a
+ * new window, scrolls with the pointer, or pastes. Older WebKit has no `auxclick` and sends `click` for this button too.
+ */
+function middleClickHandlers(action: () => void) {
+  const onClick = (event: MouseEvent) => {
+    if (event.button === 1) {
+      event.preventDefault();
+      action();
+    }
+  };
+  return {
+    onMouseDown: (event: MouseEvent) => {
+      if (event.button === 1) {
+        event.preventDefault();
+      }
+    },
+    onClick,
+    onAuxClick: onClick,
+  };
+}
+
 function RepositoryTab({
   repository,
   group,
@@ -107,6 +129,7 @@ function RepositoryTab({
   return (
     <li
       {...drag}
+      {...middleClickHandlers(onClose)}
       className={`flex h-[28px] items-center gap-1 rounded-t-ui border-b-2 pr-1 data-dragged:bg-panel data-dragged:shadow-lg data-dragged:ring-1 data-dragged:ring-border ${
         isActive ? 'bg-panel font-semibold text-text' : 'text-muted hover:bg-hover hover:text-text'
       }`}

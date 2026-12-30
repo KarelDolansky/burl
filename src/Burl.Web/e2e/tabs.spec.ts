@@ -114,3 +114,23 @@ test('a key pressed right after a click on a tab works in that tab', async ({
   await expect(tab(page, 'fixture')).toHaveCount(0);
   await expect(tab(page, 'second')).toBeVisible();
 });
+
+test('the middle mouse button closes a tab, and opens no other page', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const second = copyRepository(fixtureRepository, 'second');
+  const page = await openBurl([fixtureRepository]);
+  expect(await launchBurlAgain([second])).toEqual({ exitCode: 0, stderr: '' });
+  await expect(tab(page, 'second')).toHaveAttribute('aria-current', 'page');
+
+  await tab(page, 'fixture').click({ button: 'middle' });
+
+  await expect(tab(page, 'fixture')).toHaveCount(0);
+  await expect(tab(page, 'second')).toHaveAttribute('aria-current', 'page');
+  expect(page.context().pages()).toHaveLength(1);
+
+  await page.keyboard.press('Control+Shift+T');
+  await expect(tab(page, 'fixture')).toHaveAttribute('aria-current', 'page');
+});

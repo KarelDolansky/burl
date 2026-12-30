@@ -117,6 +117,31 @@ describe('TitleBar', () => {
     expect(router.state.location.pathname).toBe('/repo/second/changes');
   });
 
+  it.each(['auxclick', 'click'])('closes a tab with the middle mouse button (%s)', async (type) => {
+    const open = new Map(['first', 'second'].map((name) => [name, repository(name)]));
+    mockApi({
+      'GET /api/repos': () => json([...open.values()]),
+      'DELETE /api/repos/second': () => {
+        open.delete('second');
+        return new Response(null, { status: 204 });
+      },
+    });
+    const router = show(new TabSession());
+
+    const link = await screen.findByRole('link', { name: 'second' });
+    const press = (event: string, button: number) =>
+      fireEvent(link, new MouseEvent(event, { bubbles: true, cancelable: true, button }));
+    expect(press('mousedown', 1)).toBe(false);
+    press('auxclick', 2);
+    expect(press(type, 1)).toBe(false);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'second' })).toBeNull();
+    });
+    expect(screen.getByRole('link', { name: 'first' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/repo/first/changes');
+  });
+
   it('closes a tab once and opens it again when the keys come while it closes', async () => {
     const open = new Map(['first', 'second'].map((name) => [name, repository(name)]));
     const closed = answerLater();
