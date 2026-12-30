@@ -221,14 +221,24 @@ public sealed class ReturningChangesTests : IDisposable
         _repository.TryGit("merge-base", "--is-ancestor", "topic", "HEAD").ExitCode.ShouldBe(0);
     }
 
-    /// <summary>git does not track the attributes that protect the image, so they stay while the changes are put aside.</summary>
+    /// <summary>
+    /// The other side calls all files text, and new attributes of the user protect the image. Untracked ones stay while the
+    /// changes are put aside, and staged ones come back with the image.
+    /// </summary>
     [Theory]
-    [InlineData("merge")]
-    [InlineData("rebase")]
-    public async Task ChangesWithAnUntrackedException_ComeBack(string operation)
+    [InlineData("merge", false)]
+    [InlineData("rebase", false)]
+    [InlineData("merge", true)]
+    [InlineData("rebase", true)]
+    public async Task ChangesWithANewExceptionOfTheUser_ComeBack(string operation, bool isStaged)
     {
         CreateBranches(attributes: null, theirs: AllText);
         _repository.WriteFile("assets/.gitattributes", "*.png -text\n").WriteFile(Image, Changed);
+        if (isStaged)
+        {
+            _repository.Git("add", "assets/.gitattributes");
+        }
+
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await StartAsync(operation, repository);
