@@ -48,7 +48,7 @@ export function IdentityDialog({
   const isForAll = chosen === null ? !hidesOthers : chosen === 'all';
   const write = useGitSettingWrite(isForAll ? null : repoId);
   const isReady = missing !== null;
-  const isBusy = write.isPending || isChecking;
+  const isBusy = write.isPending || isChecking || write.trustRequest !== null;
   const canSave = !isBusy && missing?.every((name) => values[name].trim() !== '') === true;
 
   useEffect(() => {

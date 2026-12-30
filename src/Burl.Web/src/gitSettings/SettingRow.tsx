@@ -98,6 +98,9 @@ export function SettingRow({
   const hintId = hint === undefined ? undefined : `${id}-hint`;
   const strongerId = stronger.length === 0 ? undefined : `${id}-stronger`;
   const description = [hintId, strongerId].filter((part) => part !== undefined).join(' ') || undefined;
+  const edit = (next: string) => {
+    onDraft(next === shown ? null : next);
+  };
   const cancel = () => {
     onDraft(null);
     if (error !== null) {
@@ -157,7 +160,7 @@ export function SettingRow({
           disabled={isLocked}
           aria-describedby={description}
           onChange={(event) => {
-            onDraft(event.target.value);
+            edit(event.target.value);
           }}
         >
           {!isSet && <option value={notSet}>{notSetText(name, current)}</option>}
@@ -181,7 +184,7 @@ export function SettingRow({
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => {
-            onDraft(event.target.value);
+            edit(event.target.value);
           }}
         />
       )}

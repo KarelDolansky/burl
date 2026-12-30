@@ -51,6 +51,7 @@ export function GitSettingsPage() {
   const asked = open.find((repository) => repository.id === params.get('repo'));
   const shown = params.get('scope') === 'all' ? undefined : asked;
   const scope = shown?.id ?? 'all';
+  const askedScope = params.get('scope') ?? params.get('repo') ?? 'all';
   return (
     <main className="flex min-h-0 flex-1 flex-col items-center bg-bg">
       <div className="flex w-full max-w-4xl flex-col gap-3 px-6 pt-8 pb-3">
@@ -97,18 +98,20 @@ export function GitSettingsPage() {
         />
         {repositories.error !== null && <ErrorMessage error={repositories.error} />}
       </div>
-      <Settings
-        key={scope}
-        repository={shown}
-        search={search}
-        last={lastChanges[scope] ?? null}
-        onLastChange={(change) => {
-          setLastChanges((changes) => ({ ...changes, [scope]: change }));
-          if (change === null) {
-            searchField.current?.focus();
-          }
-        }}
-      />
+      {(repositories.data !== undefined || scope === askedScope) && (
+        <Settings
+          key={scope}
+          repository={shown}
+          search={search}
+          last={lastChanges[scope] ?? null}
+          onLastChange={(change) => {
+            setLastChanges((changes) => ({ ...changes, [scope]: change }));
+            if (change === null) {
+              searchField.current?.focus();
+            }
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -148,14 +151,16 @@ function Settings({
       ? write.variables.changes[0]?.name
       : undefined;
   const failedName = write.error === null ? undefined : writtenName;
+  // A change that waits for the answer about trust is not over yet.
+  const isBusy = write.isPending || write.trustRequest !== null;
 
   return (
     <>
       {last !== null && (
         <ChangeNotice
           last={last}
-          pending={write.isPending}
-          isUndoing={write.isPending && writtenName === undefined}
+          pending={isBusy}
+          isUndoing={isBusy && writtenName === undefined}
           error={failedName === undefined ? write.error : null}
           onUndo={() => {
             write.mutate({ undo: last.id });
@@ -174,15 +179,15 @@ function Settings({
               <Overview
                 overview={overview}
                 search={search}
-                kept={write.isPending ? writtenName : failedName}
+                kept={isBusy ? writtenName : failedName}
                 row={(state) => (
                   <SettingRow
                     key={state.name}
                     state={state}
                     stronger={strongerThan(state.name, overview.all)}
                     file={overview.file}
-                    disabled={write.isPending}
-                    isWritten={write.isPending && writtenName === state.name}
+                    disabled={isBusy}
+                    isWritten={isBusy && writtenName === state.name}
                     error={failedName === state.name ? write.error : null}
                     draft={drafts[state.name] ?? null}
                     onDraft={(value) => {

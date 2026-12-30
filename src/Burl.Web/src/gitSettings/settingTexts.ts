@@ -82,7 +82,6 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
     label: 'How changes are compared',
     choices: { myers: 'Myers', minimal: 'Minimal', patience: 'Patience', histogram: 'Histogram' },
     hint: 'Burl uses Histogram while this is not set.',
-    stronger: /^diff\..+\.algorithm$/,
   },
   CoreAutoCrlf: {
     label: 'Line endings',

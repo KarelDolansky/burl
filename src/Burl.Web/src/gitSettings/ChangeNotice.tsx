@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { SettingChange } from '../api/gitSettings';
 import { settingsButtonClass } from '../settings/fields';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -29,6 +30,17 @@ export function ChangeNotice({
   onDismiss: () => void;
 }) {
   const { label } = settingTexts[change.name];
+  const undo = useRef<HTMLButtonElement>(null);
+  const hasUndone = useRef(false);
+
+  useEffect(() => {
+    // The button was disabled while it was undone, which takes the focus away.
+    if (!isUndoing && hasUndone.current && document.activeElement === document.body) {
+      undo.current?.focus();
+    }
+    hasUndone.current = isUndoing;
+  }, [isUndoing]);
+
   return (
     <div className="w-full max-w-4xl px-6 pb-3">
       <section
@@ -50,7 +62,13 @@ export function ChangeNotice({
               </p>
             )}
           </div>
-          <button type="button" className={settingsButtonClass} disabled={pending} onClick={onUndo}>
+          <button
+            ref={undo}
+            type="button"
+            className={settingsButtonClass}
+            disabled={pending}
+            onClick={onUndo}
+          >
             {isUndoing ? 'Undoing…' : 'Undo'}
           </button>
           <button type="button" className={settingsButtonClass} disabled={pending} onClick={onDismiss}>

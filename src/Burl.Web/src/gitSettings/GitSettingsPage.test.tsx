@@ -415,6 +415,34 @@ describe('GitSettingsPage', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('gives the focus back to the setting when the question about trust is cancelled', async () => {
+    setup({
+      url: '/git-settings?repo=orchard',
+      repositories: [repository('orchard')],
+      overview: { file: '.git/config', editable: [name(ofUser('Alex'), null)], all: [] },
+      handlers: {
+        'POST /api/repos/orchard/git-settings': () =>
+          problem(409, 'writes-not-allowed', 'Not trusted.', {
+            commandSettings: [],
+            writeCommandSettings: [{ key: 'hook', value: 'pre-commit', origin: '.git/hooks' }],
+          }),
+      },
+    });
+    const row = within(await rowOf('Name'));
+    const field = row.getByLabelText<HTMLInputElement>('Name');
+    fireEvent.change(field, { target: { value: 'Robin' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Trust this repository to change it?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(field);
+    });
+    expect(field.value).toBe('Robin');
+    expect(row.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+  });
+
   it('only shows the settings of a repository on a server', async () => {
     setup({
       url: '/git-settings?repo=orchard',
@@ -491,6 +519,154 @@ describe('GitSettingsPage', () => {
     const described = within(row).getByRole('combobox').getAttribute('aria-describedby');
     expect(document.getElementById(described ?? '')?.textContent).toContain('remote.pear.prune');
     expect((await rowOf('Name')).textContent).not.toContain('Counts more');
+  });
+
+  it.each([
+    ['When both sides have new commits', 'branch.main.rebase', 'true'],
+    ['Name', 'author.name', 'Robin'],
+    ['E-mail', 'committer.email', 'robin@orchard.example'],
+  ])('names what counts more than “%s”', async (label, key, value) => {
+    const editable = [
+      { ...name(ofUser('Alex'), ofGit(null)) },
+      { ...name(ofUser('alex@orchard.example'), ofGit(null)), name: 'UserEmail', key: 'user.email' },
+      { ...prune(ofUser('false'), ofGit(null)), name: 'PullRebase', key: 'pull.rebase' },
+    ] as EditableSettingState[];
+    setup({ overview: { file: userFile, editable, all: [listed(key, value)] } });
+
+    expect((await rowOf(label)).textContent).toContain(`Counts more where it applies: ${key} = ${value}`);
+    expect(screen.getAllByText(/^Counts more/)).toHaveLength(1);
+  });
+
+  it('shows the new value until it has read the settings again', async () => {
+    let answer: (() => void) | undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let reads = 0;
+    const overviewOf = (value: string): SettingsOverview => ({
+      file: userFile,
+      editable: [name(ofUser(value), ofGit(null)), prune(ofUser('true'), ofGit('false'))],
+      all: [],
+    });
+    setup({
+      overview: overviewOf('Alex'),
+      handlers: {
+        'GET /api/git-settings': async () => {
+          if (++reads === 1) {
+            return json(overviewOf('Alex'));
+          }
+          await answered;
+          return json(overviewOf('Robin'));
+        },
+      },
+    });
+    const row = within(await rowOf('Name'));
+    const field = row.getByLabelText<HTMLInputElement>('Name');
+    fireEvent.change(field, { target: { value: 'Robin' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(field.value).toBe('Robin');
+    expect(screen.queryByRole('region', { name: 'Changed' })).toBeNull();
+    const busy = screen
+      .getAllByRole('form')
+      .filter((form) => form.getAttribute('aria-busy') === 'true')
+      .map((form) => form.getAttribute('aria-label'));
+    expect(busy).toEqual(['Name']);
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+
+    answer?.();
+    await screen.findByRole('region', { name: 'Changed' });
+    expect(field.value).toBe('Robin');
+  });
+
+  it('forgets a value that was typed back', async () => {
+    let value = 'Alex';
+    setup({
+      overview: { file: userFile, editable: [], all: [] },
+      handlers: {
+        'GET /api/git-settings': () =>
+          json({ file: userFile, editable: [name(ofUser(value), ofGit(null))], all: [] }),
+        'POST /api/git-settings': () => {
+          value = 'Robin';
+          return json({ id: 'change-1', lostComments: [] });
+        },
+        'POST /api/git-settings/undo': () => {
+          value = 'Alex';
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    const row = within(await rowOf('Name'));
+    const field = row.getByLabelText<HTMLInputElement>('Name');
+    fireEvent.change(field, { target: { value: 'Robin' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    const undo = within(await screen.findByRole('region', { name: 'Changed' })).getByRole('button', {
+      name: 'Undo',
+    });
+
+    fireEvent.change(field, { target: { value: 'Robins' } });
+    fireEvent.change(field, { target: { value: 'Robin' } });
+    fireEvent.click(undo);
+
+    await waitFor(() => {
+      expect(field.value).toBe('Alex');
+    });
+    expect(row.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('says what it does while a removal and its undo are written', async () => {
+    let answer: (() => void) | undefined;
+    const wait = () =>
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+    setup({
+      overview: { file: userFile, editable: [name(ofUser('Alex'), ofGit(null))], all: [] },
+      handlers: {
+        'POST /api/git-settings': async () => {
+          await wait();
+          return json({ id: 'change-1', lostComments: [] });
+        },
+        'POST /api/git-settings/undo': async () => {
+          await wait();
+          return problem(409, 'git-settings-not-undone', 'It has changed since.');
+        },
+      },
+    });
+    const row = within(await rowOf('Name'));
+
+    fireEvent.click(row.getByRole('button', { name: 'Remove' }));
+    await row.findByRole('button', { name: 'Removing…' });
+    answer?.();
+    const notice = within(await screen.findByRole('region', { name: 'Changed' }));
+    await row.findByRole('button', { name: 'Remove' });
+    const undo = notice.getByRole('button', { name: 'Undo' });
+    fireEvent.click(undo);
+    await notice.findByRole('button', { name: 'Undoing…' });
+    expect(row.getByRole('button', { name: 'Remove' })).toBeTruthy();
+    // A browser takes the focus away from a disabled button.
+    (document.activeElement as HTMLElement | null)?.blur();
+    answer?.();
+
+    await notice.findByRole('alert');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(undo);
+    });
+  });
+
+  it('shows no other settings when the repository that was asked for cannot be found', async () => {
+    const { calls } = setup({
+      url: '/git-settings?repo=orchard',
+      overview: { file: userFile, editable: [name(ofUser('Alex'), ofGit(null))], all: [] },
+      handlers: { 'GET /api/repos': () => problem(500, 'unexpected', 'Something went wrong.') },
+    });
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Something went wrong.');
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(calls).not.toContain('GET /api/git-settings');
   });
 
   it('shows the settings for all repositories although the open ones cannot be read', async () => {
