@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
@@ -263,6 +266,224 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheFileIsThereAtAnyMoment()
+    {
+        _repository.WriteFile("files/watched.txt", "0\n");
+        var directory = _repository.FullPath("files");
+        long looks = 0;
+        long missing = 0;
+
+        await WhileAsync(
+            () =>
+            {
+                missing += IsThere() ? 0 : 1;
+                looks++;
+            },
+            () => SaveManyTimesAsync("files/watched.txt"));
+
+        looks.ShouldBePositive();
+        missing.ShouldBe(0, $"of {looks}");
+        Directory.EnumerateFiles(directory).ShouldHaveSingleItem();
+
+        // Windows would refuse the plain rename while the file itself is open; elsewhere a listing can miss a file during a rename.
+        bool IsThere() => OperatingSystem.IsWindows()
+            ? Directory.EnumerateFiles(directory, "watched.txt").Any()
+            : File.Exists(Path.Combine(directory, "watched.txt"));
+    }
+
+    [Fact]
+    public async Task SavesWhileAScannerOpensEveryNewFile()
+    {
+        _repository.WriteFile("files/scanned.txt", "0\n");
+        var directory = _repository.FullPath("files");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        await WhileAsync(
+            () =>
+            {
+                foreach (var file in Directory.EnumerateFiles(directory, "*.burl-save").Where(seen.Add))
+                {
+                    try
+                    {
+                        using var open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        Thread.Sleep(5);
+                    }
+                    catch (IOException)
+                    {
+                        // Burl still writes it, or it has replaced the target.
+                    }
+                }
+            },
+            () => SaveManyTimesAsync("files/scanned.txt"));
+
+        Directory.EnumerateFiles(directory).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ReplacesAFileThatAnotherProgramKeepsOpen()
+    {
+        _repository.WriteFile("files/open.txt", "one\n");
+        using var open = new StreamReader(new FileStream(
+            _repository.FullPath("files/open.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+        await SaveAsync("files/open.txt", "two\n", "one\n");
+
+        (await File.ReadAllTextAsync(_repository.FullPath("files/open.txt"), Token)).ShouldBe("two\n");
+        (await open.ReadToEndAsync(Token)).ShouldBe("one\n");
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task KeepsTheLettersOfTheNameOnDisk()
+    {
+        _repository.WriteFile("files/Read Me.txt", "one\n");
+        Assert.SkipUnless(File.Exists(_repository.FullPath("files/read me.txt")), "The file system tells upper from lower case.");
+
+        await SaveAsync("files/read me.txt", "two\n", "one\n");
+
+        Directory.EnumerateFiles(_repository.FullPath("files")).Select(file => Path.GetFileName(file)).ShouldBe(["Read Me.txt"]);
+        (await File.ReadAllTextAsync(_repository.FullPath("files/Read Me.txt"), Token)).ShouldBe("two\n");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KeepsWhatWindowsStoresBesideTheContent(bool inheritsRights)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows stores it.");
+            return;
+        }
+
+        _repository.WriteFile("private.txt", "one\n");
+        var file = new FileInfo(_repository.FullPath("private.txt"));
+        await File.WriteAllTextAsync(file.FullName + ":note", "beside", Token);
+        var created = new DateTime(2020, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+        file.CreationTimeUtc = created;
+        file.Attributes |= FileAttributes.Hidden;
+        var rights = file.GetAccessControl();
+        rights.SetAccessRuleProtection(isProtected: !inheritsRights, preserveInheritance: false);
+        rights.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl, AccessControlType.Allow));
+        file.SetAccessControl(rights);
+        var before = RightsOf(file);
+
+        await SaveAsync("private.txt", "two\n", "one\n");
+
+        file.Refresh();
+        (await File.ReadAllTextAsync(file.FullName, Token)).ShouldBe("two\n");
+        (await File.ReadAllTextAsync(file.FullName + ":note", Token)).ShouldBe("beside");
+        file.CreationTimeUtc.ShouldBe(created);
+        file.Attributes.HasFlag(FileAttributes.Hidden).ShouldBeTrue();
+        RightsOf(file).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task KeepsAnEncryptedFileEncrypted()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows encrypts single files.");
+            return;
+        }
+
+        _repository.WriteFile("secret.txt", "one\n");
+        var location = _repository.FullPath("secret.txt");
+        try
+        {
+            File.Encrypt(location);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or PlatformNotSupportedException)
+        {
+            Assert.Skip($"Windows does not encrypt files here: {ex.Message}");
+        }
+
+        await SaveAsync("secret.txt", "two\n", "one\n");
+
+        File.GetAttributes(location).HasFlag(FileAttributes.Encrypted).ShouldBeTrue();
+        (await File.ReadAllTextAsync(location, Token)).ShouldBe("two\n");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefusesAFileTheUserMayNotWriteOrDelete(bool deniesWriting)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows has these rights for a file.");
+            return;
+        }
+
+        var denied = deniesWriting ? FileSystemRights.WriteData : FileSystemRights.Delete;
+        _repository.WriteFile("files/denied.txt", "one\n");
+        var user = WindowsIdentity.GetCurrent().User!;
+        var directory = new DirectoryInfo(_repository.FullPath("files"));
+        var ofDirectory = directory.GetAccessControl();
+        ofDirectory.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
+        directory.SetAccessControl(ofDirectory);
+        var file = new FileInfo(_repository.FullPath("files/denied.txt"));
+        var rights = file.GetAccessControl();
+        rights.AddAccessRule(new FileSystemAccessRule(user, denied, AccessControlType.Deny));
+        file.SetAccessControl(rights);
+
+        await Should.ThrowAsync<ReadOnlyFileException>(() => SaveAsync("files/denied.txt", "two\n", "one\n"));
+
+        (await File.ReadAllTextAsync(file.FullName, Token)).ShouldBe("one\n");
+        directory.EnumerateFiles().ShouldHaveSingleItem();
+        rights.RemoveAccessRule(new FileSystemAccessRule(user, denied, AccessControlType.Deny));
+        file.SetAccessControl(rights);
+        ofDirectory.RemoveAccessRule(new FileSystemAccessRule(user, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
+        directory.SetAccessControl(ofDirectory);
+    }
+
+    [Fact]
+    public async Task SavesInADirectoryItMayNotList()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows looks the name up.");
+            return;
+        }
+
+        _repository.WriteFile("files/unlisted.txt", "one\n");
+        var directory = new DirectoryInfo(_repository.FullPath("files"));
+        var denied = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var rights = directory.GetAccessControl();
+        rights.AddAccessRule(denied);
+        directory.SetAccessControl(rights);
+
+        try
+        {
+            await SaveAsync("files/unlisted.txt", "two\n", "one\n");
+        }
+        finally
+        {
+            rights.RemoveAccessRule(denied);
+            directory.SetAccessControl(rights);
+        }
+
+        directory.EnumerateFiles().ShouldHaveSingleItem();
+        (await File.ReadAllTextAsync(_repository.FullPath("files/unlisted.txt"), Token)).ShouldBe("two\n");
+    }
+
+    [Fact]
+    public async Task LeavesNothingBehindInADirectoryThatAnotherProgramHolds()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to list a directory that is open.");
+        const FileOptions BackupSemantics = (FileOptions)0x0200_0000;
+        _repository.WriteFile("files/held.txt", "one\n");
+
+        using (File.OpenHandle(_repository.FullPath("files"), FileMode.Open, FileAccess.Read, FileShare.None, BackupSemantics))
+        {
+            await Should.ThrowAsync<IOException>(() => SaveAsync("files/held.txt", "two\n", "one\n"));
+        }
+
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+        (await File.ReadAllTextAsync(_repository.FullPath("files/held.txt"), Token)).ShouldBe("one\n");
+    }
+
+    [Fact]
     public async Task NeverShowsAPrivateFileToOthersWhileItSaves()
     {
         if (OperatingSystem.IsWindows())
@@ -366,6 +587,42 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         var hash = ContentHash.Of(original is null ? await File.ReadAllBytesAsync(_repository.FullPath(path), Token) : Bytes(original));
         await WorkingTreeFileWriter.SaveAsync(_writer, _temp, _context, path, new FileSaveRequest(content, "utf-8", false, hash), Token);
     }
+
+    private async Task SaveManyTimesAsync(string path)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            await SaveAsync(path, $"{(i + 1) % 10}\n", $"{i % 10}\n");
+        }
+    }
+
+    /// <summary>Repeats a step on another thread until the work ends.</summary>
+    private static async Task WhileAsync(Action step, Func<Task> work)
+    {
+        using var done = new CancellationTokenSource();
+        var repeating = Task.Run(
+            () =>
+            {
+                while (!done.IsCancellationRequested)
+                {
+                    step();
+                }
+            },
+            Token);
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            await done.CancelAsync();
+            await repeating;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string RightsOf(FileInfo file) =>
+        file.GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(AccessControlSections.Access);
 
     private static byte[] Bytes(string text) => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
 }

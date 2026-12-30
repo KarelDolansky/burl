@@ -247,6 +247,7 @@ public static partial class OperationService
     private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
+        IReadOnlyList<MergeStep> steps = [];
         if (operation != OperationInProgress.Rebase)
         {
             var rest = await SequencerTodo.ReadRestAsync(repository.Files, repository.GitDirectory, cancellationToken);
@@ -255,12 +256,12 @@ public static partial class OperationService
         else if (await OperationDetails.ReadAsync(repository, cancellationToken) is { Onto: { } onto }
             && await OperationDetails.StartAsync(repository, operation, cancellationToken) is { } tip)
         {
-            await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
+            steps = await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
         }
 
         if (await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
-            await FilesInTheWay.EnsureNoneForStashAsync(session, stash, cancellationToken);
+            await FilesInTheWay.EnsureNoneForAutoStashAsync(session, stash, steps, cancellationToken);
         }
     }
 
@@ -278,7 +279,7 @@ public static partial class OperationService
         var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
         if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
-            untracked = [.. untracked, .. await FilesInTheWay.OfStashAsync(session, stash, target, cancellationToken)];
+            untracked = [.. untracked, .. await FilesInTheWay.OfAutoStashAsync(session, stash, target, cancellationToken)];
         }
 
         return await KeptCopies.MakeAsync(

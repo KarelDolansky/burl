@@ -68,6 +68,10 @@ internal sealed partial record LineEndingSettings(
         && WritesCarriageReturnsTo(attributes) is { } writes
         && (found.HasFlag(LineFeeds.WithCarriageReturn) || (found.HasFlag(LineFeeds.Alone) && writes));
 
+    /// <summary>Whether git ends every line of a stored content with CR LF when it writes the file, whatever the content is.</summary>
+    /// <param name="attributes">What <c>git check-attr</c> says of the file.</param>
+    public bool AddsCarriageReturns(IReadOnlyDictionary<string, string> attributes) => WritesCarriageReturnsTo(attributes) == true;
+
     /// <summary>Whether git stores the lines of a file without carriage returns, also when the repository has them already.</summary>
     /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
     public bool StoresNoCarriageReturns(IReadOnlyDictionary<string, string> attributes) => WritesCarriageReturnsTo(attributes) is not null;

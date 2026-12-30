@@ -80,16 +80,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Tests are slower on Windows, so they run on two runners there: the largest project alone, and all others.
+        # Tests are slower on Windows, so several runners share them there: four the largest project, and one all others.
         include:
           - name: ubuntu-latest
             os: ubuntu-latest
-          - name: windows-latest, core
+          - name: windows-latest, core 1 of 4
             os: windows-latest
-            projects: Burl.Core.Tests
+            part: 1/4
+          - name: windows-latest, core 2 of 4
+            os: windows-latest
+            part: 2/4
+          - name: windows-latest, core 3 of 4
+            os: windows-latest
+            part: 3/4
+          - name: windows-latest, core 4 of 4
+            os: windows-latest
+            part: 4/4
           - name: windows-latest, others
             os: windows-latest
-            projects: -v Burl.Core.Tests
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -115,12 +123,16 @@ jobs:
         env:
           GIT_DEFAULT_REF_FORMAT: reftable
           GIT_DEFAULT_HASH: sha256
-      - name: Test (Windows)
-        if: runner.os == 'Windows'
+      - name: Test (Windows, core)
+        if: runner.os == 'Windows' && matrix.part
+        shell: bash
+        run: scripts/test-part.sh tests/Burl.Core.Tests ${{ matrix.part }}
+      - name: Test (Windows, others)
+        if: runner.os == 'Windows' && !matrix.part
         shell: bash
         run: |
           failed=false
-          for project in $(git ls-files 'tests/*.Tests.csproj' | grep ${{ matrix.projects }}); do
+          for project in $(git ls-files 'tests/*.Tests.csproj' | grep -v Burl.Core.Tests); do
             dotnet test --project "$project" --no-build -c Release || failed=true
           done
           [ "$failed" = false ]

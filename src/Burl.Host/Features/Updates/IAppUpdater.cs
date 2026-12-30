@@ -8,10 +8,15 @@ internal interface IAppUpdater
 
     string? CurrentVersion { get; }
 
-    /// <summary>The version of a newer release, or <see langword="null"/> when this one is the newest.</summary>
-    Task<string?> CheckAsync(CancellationToken cancellationToken);
+    /// <summary>A newer release, or <see langword="null"/> when this one is the newest.</summary>
+    Task<IAppRelease?> CheckAsync(CancellationToken cancellationToken);
+}
 
-    /// <summary>Downloads the release the last check found.</summary>
+/// <summary>A release that a check found. A later check does not change it.</summary>
+internal interface IAppRelease
+{
+    string Version { get; }
+
     Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken);
 
     /// <summary>Starts the updater, which applies the downloaded release once Burl has exited and starts it again.</summary>

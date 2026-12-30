@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.Versioning;
 using System.Text;
 using Burl.Core.Diff;
 using Burl.Core.Repositories;
@@ -26,6 +27,9 @@ public sealed record FileSaveResult(string ContentHash, long Size);
 /// </summary>
 public static class WorkingTreeFileWriter
 {
+    /// <summary>A virus scanner or an indexer has closed the file by then (<see cref="FileReplacement"/> waits between them).</summary>
+    private const int AttemptsWhileOpen = 3;
+
     /// <param name="writer">Keeps the save apart from git's changes of files.</param>
     /// <param name="temp">Holds the texts while git compares them.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -101,6 +105,11 @@ public static class WorkingTreeFileWriter
             throw new ReadOnlyFileException($"'{path}' is read-only.");
         }
 
+        if (OperatingSystem.IsWindows() && !MayReplace(location))
+        {
+            throw new ReadOnlyFileException($"You do not have the right to change '{path}'.");
+        }
+
         var current = File.ReadAllBytes(location);
         var currentHash = ContentHash.Of(current);
         return string.Equals(currentHash, baseHash, StringComparison.OrdinalIgnoreCase)
@@ -155,76 +164,203 @@ public static class WorkingTreeFileWriter
 
     /// <summary>
     /// Writes a temporary file next to the target, then swaps it in, so readers never see a partial file and nobody else
-    /// can read a private one. <paramref name="ensureUnchanged"/> runs right before each swap: another program may have
-    /// written the file meanwhile.
+    /// can read a private one. <paramref name="ensureUnchanged"/> runs right before each step that needs the target: another
+    /// program may have written or deleted it meanwhile.
     /// </summary>
     private static async Task ReplaceAsync(string location, byte[] bytes, Action ensureUnchanged, CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(location)!;
-        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.burl-save");
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-        };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        var isSwapping = false;
+        var temporary = Path.Combine(Path.GetDirectoryName(location)!, $".{Guid.NewGuid():N}.burl-save");
+        var target = location;
         try
         {
-            await using (var stream = new FileStream(temporary, options))
-            {
-                await stream.WriteAsync(bytes, cancellationToken);
-                stream.Flush(flushToDisk: true);
-            }
-
+            FileStream? created = null;
             await FileReplacement.RunAsync(
                 () =>
                 {
-                    if (!isSwapping || File.Exists(location))
+                    ensureUnchanged();
+                    target = WithNameOnDisk(location);
+                    created = CreateTemporary(temporary, target);
+                },
+                cancellationToken);
+            await using (created!)
+            {
+                await created!.WriteAsync(bytes, cancellationToken);
+                created.Flush(flushToDisk: true);
+            }
+        }
+        catch
+        {
+            await DiscardAsync(temporary);
+            throw;
+        }
+
+        await SwapInAsync(temporary, target, ensureUnchanged, SwapIn, cancellationToken);
+    }
+
+    /// <summary>
+    /// Swaps the temporary file in, or deletes it. A file system that deletes the target before it renames can fail in
+    /// between: then the temporary file is the only copy, takes the free place, and is never deleted.
+    /// </summary>
+    /// <param name="temporary">The finished file.</param>
+    /// <param name="location">The target.</param>
+    /// <param name="ensureUnchanged">Throws when the target is not the one to replace.</param>
+    /// <param name="swap">Renames the temporary file over the target; the last argument says that the target stays open.</param>
+    /// <param name="cancellationToken">Cancels the wait for other programs.</param>
+    internal static async Task SwapInAsync(
+        string temporary, string location, Action ensureUnchanged, Action<string, string, bool> swap, CancellationToken cancellationToken)
+    {
+        var attempts = 0;
+        var isDeletedBySwap = false;
+        try
+        {
+            await FileReplacement.RunAsync(
+                () =>
+                {
+                    if (IsLost())
                     {
-                        ensureUnchanged();
+                        File.Move(temporary, location);
+                        return;
                     }
 
+                    ensureUnchanged();
                     if (!OperatingSystem.IsWindows())
                     {
                         File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
                     }
 
-                    isSwapping = true;
-                    SwapIn(temporary, location);
+                    try
+                    {
+                        swap(temporary, location, ++attempts > AttemptsWhileOpen);
+                    }
+                    catch when (IsGone(location))
+                    {
+                        isDeletedBySwap = true;
+                        throw;
+                    }
                 },
                 cancellationToken);
         }
-        catch
+        catch (Exception ex)
         {
-            if (!OperatingSystem.IsWindows() || !isSwapping || File.Exists(location))
+            if (!IsLost())
             {
-                File.Delete(temporary);
+                await DiscardAsync(temporary);
+                throw;
             }
 
-            throw;
+            await PutInFreePlaceAsync(temporary, location, ex);
+        }
+
+        bool IsLost() => isDeletedBySwap && IsGone(location);
+    }
+
+    /// <summary>The name of a file that waits for its deletion is still there, but nobody can open it.</summary>
+    private static bool IsGone(string location) =>
+        OperatingSystem.IsWindows() && WindowsFile.ErrorOfOpening(location, access: 0, WindowsFile.ShareAll, WindowsFile.OpenLinkItself) != 0;
+
+    private static async Task PutInFreePlaceAsync(string temporary, string location, Exception reason)
+    {
+        try
+        {
+            await FileReplacement.RunAsync(() => File.Move(temporary, location), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"'{Path.GetFileName(location)}' could not be replaced and may be missing now. Its new content is in '{Path.GetFileName(temporary)}' in the same folder.",
+                reason);
+        }
+    }
+
+    /// <summary>A program that still reads the file must not hide why the save failed.</summary>
+    private static async Task DiscardAsync(string temporary)
+    {
+        try
+        {
+            await FileReplacement.RunAsync(() => File.Delete(temporary), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
     /// <summary>
-    /// ReplaceFile on Windows keeps the target's attributes and ACL, but can fail after it removed the target: then the
-    /// temporary file is the only copy, and takes its place. On Unix this is rename(2).
+    /// A new file next to the target that only the user can read, on Windows one with what the system stores beside the
+    /// target's content. Nobody else can open that one before it is written, so no virus scanner gets in the way.
     /// </summary>
-    private static void SwapIn(string temporary, string location)
+    /// <param name="temporary">The new file; what an attempt that failed halfway left there is deleted.</param>
+    /// <param name="target">The file it will replace.</param>
+    private static FileStream CreateTemporary(string temporary, string target)
     {
-        if (OperatingSystem.IsWindows() && !File.Exists(location))
+        File.Delete(temporary);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous };
+        if (!OperatingSystem.IsWindows())
         {
-            File.Move(temporary, location);
-            return;
+            // .NET imitates the sharing with a lock after the creation: an exclusive one fails when a program already reads the file.
+            options.Share = FileShare.ReadWrite | FileShare.Delete;
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            return new FileStream(temporary, options);
         }
 
-        File.Replace(temporary, location, destinationBackupFileName: null);
+        options.Share = FileShare.None;
+        if (WindowsFile.TryCreateEncryptedLike(target, temporary))
+        {
+            options.Mode = FileMode.Open;
+        }
+
+        var stream = new FileStream(temporary, options);
+        try
+        {
+            WindowsFile.CopyProperties(target, stream);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Another program that has the file open does not count here: it may close it before the swap.</summary>
+    [SupportedOSPlatform("windows")]
+    private static bool MayReplace(string location) =>
+        WindowsFile.ErrorOfOpening(
+            location, WindowsFile.DeleteAccess | WindowsFile.WriteAccess, WindowsFile.ShareAll, WindowsFile.OpenLinkItself) != WindowsFile.AccessDenied;
+
+    /// <summary>The path may have other upper and lower case letters than the file, and the swap would give them to it.</summary>
+    private static string WithNameOnDisk(string location)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return location;
+        }
+
+        var name = Path.GetFileName(location);
+        var directory = Path.GetDirectoryName(location)!;
+        var names = Directory.EnumerateFiles(directory, name, new EnumerationOptions { AttributesToSkip = FileAttributes.None, MatchCasing = MatchCasing.CaseInsensitive })
+            .Select(file => Path.GetFileName(file))
+            .ToList();
+        return names.Count == 1 ? Path.Combine(directory, names[0]) : location;
+    }
+
+    /// <summary>
+    /// A rename that replaces the target, so that its name leads to the old or the new file at any moment. Windows refuses
+    /// it while the target is open, also in a program that shares the deletion. For one that keeps the file open there is
+    /// a rename that works, but whoever opens the file at the same moment may find none.
+    /// </summary>
+    private static void SwapIn(string temporary, string location, bool isKeptOpen)
+    {
+        try
+        {
+            File.Move(temporary, location, overwrite: true);
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && isKeptOpen && ex is IOException or UnauthorizedAccessException)
+        {
+            if (!WindowsFile.TryReplaceOpen(temporary, location))
+            {
+                throw new IOException($"'{Path.GetFileName(location)}' cannot be replaced, probably because another program has it open.", ex);
+            }
+        }
     }
 
     /// <summary>Records every character the encoding cannot represent instead of replacing it silently.</summary>

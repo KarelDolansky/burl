@@ -42,7 +42,8 @@ public static class GitCli
             StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         };
 
-        foreach (var argument in (IEnumerable<string>)["-c", "safe.bareRepository=all", .. arguments])
+        // Otherwise a commit leaves a process behind that still writes to the repository.
+        foreach (var argument in (IEnumerable<string>)["-c", "safe.bareRepository=all", "-c", "maintenance.auto=false", .. arguments])
         {
             info.ArgumentList.Add(argument);
         }

@@ -162,7 +162,7 @@ public static class StashWriteService
     /// <exception cref="BinaryAsTextException">The stash is applied, but git changed the bytes of a binary file, so it is not dropped.</exception>
     /// <exception cref="AlwaysChangedException">git takes files of the stash for changed whatever they have; nothing was applied.</exception>
     /// <exception cref="RenamedInCaseException">Without <paramref name="restoreIndex"/> git would have a file under two names that are one on the disk; nothing was applied.</exception>
-    /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted, or has staged versions that are nowhere else.</exception>
+    /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted, has staged versions that are nowhere else, or has files that are not in the folder as it has them.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<StashApplyResult> ApplyAsync(
         RepositoryWriter writer,
@@ -221,10 +221,10 @@ public static class StashWriteService
 
             if (result.ExitCode == 0)
             {
-                var written = before.Where(file => StampOf(file.Content) != file.Stamp).Select(file => file.Content);
-                if (session.NotWritten is null && await BinaryAsText.FindWrittenAsync(session, written, token) is { Count: > 0 } damaged)
+                if (session.NotWritten is null)
                 {
-                    throw BinaryAsTextException.Applied(damaged);
+                    var untouched = before.Where(file => StampOf(file.Content) == file.Stamp).Select(file => file.Content.Path);
+                    await EnsureAppliedAsItWasAsync(session, commit, [.. before.Select(file => file.Content)], untouched.ToHashSet(StringComparer.Ordinal));
                 }
 
                 if (pop && session.NotWritten is null)
@@ -269,6 +269,41 @@ public static class StashWriteService
                 }
             }
         }, cancellationToken);
+    }
+
+    /// <summary>Compares the files with a stash that git has just applied.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="contents">What the stash has.</param>
+    /// <param name="untouched">The files that git left as they were, because their contents were staged already.</param>
+    /// <exception cref="BinaryAsTextException">git changed the bytes of a binary file.</exception>
+    /// <exception cref="StashNotDroppedException">A file has other bytes than the stash and git does not see it, a file is not there, or that is not certain.</exception>
+    private static async Task EnsureAppliedAsItWasAsync(WriteSession session, string stash, IReadOnlyList<WrittenContent> contents, HashSet<string> untouched)
+    {
+        WrittenComparison compared;
+        try
+        {
+            compared = await BinaryAsText.CompareAsync(session, stash + "^1", contents, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is GitCommandFailedException or GitTimeoutException or IOException or UnauthorizedAccessException)
+        {
+            throw StashNotDroppedException.NotCompared(exception);
+        }
+
+        if (compared.Converted.Where(file => !untouched.Contains(file)).ToList() is { Count: > 0 } damaged)
+        {
+            throw BinaryAsTextException.Applied(damaged);
+        }
+
+        if (compared.Converted.Count > 0)
+        {
+            throw StashNotDroppedException.NotWritten(compared.Converted, [.. compared.Converted.Except(compared.NoLongerConverted)], session.Repository);
+        }
+
+        if (compared.Absent.Count > 0)
+        {
+            throw StashNotDroppedException.NotFound(compared.Absent);
+        }
     }
 
     /// <summary>

@@ -166,8 +166,8 @@ async function printedStartUrl(child: ChildProcessByStdio<null, Readable, null>)
 interface BurlFixtures {
   /** A fresh copy of the fixture repository. */
   fixtureRepository: string;
-  /** Starts Burl with the given arguments and opens its UI in the page. */
-  openBurl: (args: string[]) => Promise<Page>;
+  /** Starts Burl in `cwd` and opens its UI in the page. Without arguments Burl opens the repository of `cwd`. */
+  openBurl: (args: string[], cwd?: string) => Promise<Page>;
   /**
    * Ends the running Burl as closing its window does, with its repositories still open, then starts it again in
    * `cwd` with the same config and state directories and opens its UI in the page.
@@ -235,8 +235,8 @@ export const test = base.extend<
     await use([]);
   },
   openBurl: async ({ page, workDirectory, burlProcesses }, use) => {
-    await use(async (args) => {
-      const burl = await startBurl(args, workDirectory);
+    await use(async (args, cwd) => {
+      const burl = await startBurl(args, workDirectory, cwd);
       burlProcesses.push(burl.process);
       await page.goto(burl.startUrl);
       return page;

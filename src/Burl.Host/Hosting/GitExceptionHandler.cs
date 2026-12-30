@@ -99,7 +99,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "names-too-long", "Name too long", tooLong.Message),
                 ("paths", tooLong.Paths)),
             BinaryAsTextException binary => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "binary-as-text", binary.IsApplied ? "Applied, but the stash is kept" : "Files would be damaged", binary.Message),
+                Problem(StatusCodes.Status409Conflict, "binary-as-text", TitleOf(binary.Damage), binary.Message),
                 ("paths", binary.Paths)),
             AlwaysChangedException always => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "always-changed", always.IsStashKept ? "Stash not applied" : "Changes would not come back", always.Message),
@@ -324,6 +324,13 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
 
     private static string WithAdvice(string message, string output) =>
         SigningFailure.IsIn(output) ? $"{message} {SigningFailure.Advice}" : message;
+
+    private static string TitleOf(BinaryDamage damage) => damage switch
+    {
+        BinaryDamage.StashApplied => "Applied, but the stash is kept",
+        BinaryDamage.BroughtBack => "Files damaged, but a stash has them",
+        _ => "Files would be damaged",
+    };
 
     private static ProblemDetails HookFailed(CheckoutHookFailedException failure) =>
         Problem(StatusCodes.Status422UnprocessableEntity, "checkout-hook-failed", "Done, but a hook failed", failure.Message);

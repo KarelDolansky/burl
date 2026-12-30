@@ -88,6 +88,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         var name = await _events.Names.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         name.ShouldBe(AppNotifications.UpdateChanged);
+        await WaitForAsync(() => Service.Status is { Phase: UpdatePhase.Idle, AvailableVersion: not null });
         Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: null));
     }
 
@@ -148,19 +149,53 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_timeout_of_a_scheduled_check_is_a_failed_check()
+    public async Task A_timeout_of_a_scheduled_check_is_only_logged()
     {
         _updater.CheckFailure = new TaskCanceledException("The request timed out.");
 
         await Service.StartAsync(Ct);
-        await WaitForAsync(() => Service.Status.Error is not null);
+        await _warning.Logged.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await WaitForAsync(() => Service.Status.Phase == UpdatePhase.Idle);
 
-        Service.Status.Error.ShouldBe("Checking for updates failed: The request timed out.");
-        Service.Status.Phase.ShouldBe(UpdatePhase.Idle);
+        Service.Status.Error.ShouldBeNull();
         _updater.CheckFailure = null;
         _updater.Available = "1.1.0";
         _time.Advance(Interval);
         await WaitForAsync(() => Service.Status.AvailableVersion == "1.1.0");
+    }
+
+    [Fact]
+    public async Task A_check_without_an_answer_ends_and_the_next_one_can_start()
+    {
+        _updater.IsUnreachable = true;
+
+        var check = Service.CheckAsync(Ct);
+        Service.Status.Phase.ShouldBe(UpdatePhase.Checking);
+        _time.Advance(new UpdateOptions().CheckTimeout);
+        var failed = await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        failed.Error.ShouldBe("Checking for updates failed: No answer within 30 seconds.");
+        failed.Phase.ShouldBe(UpdatePhase.Idle);
+        _updater.IsUnreachable = false;
+        _updater.Available = "1.1.0";
+        (await Service.CheckAsync(Ct)).AvailableVersion.ShouldBe("1.1.0");
+    }
+
+    [Fact]
+    public async Task A_manual_check_waits_for_the_scheduled_one_and_answers_for_itself()
+    {
+        _updater.IsUnreachable = true;
+        await Service.StartAsync(Ct);
+        await WaitForAsync(() => _updater.Checks == 1);
+        _updater.IsUnreachable = false;
+        _updater.Available = "1.1.0";
+
+        var check = Service.CheckAsync(Ct);
+        check.IsCompleted.ShouldBeFalse();
+        _time.Advance(new UpdateOptions().CheckTimeout);
+
+        (await check.WaitAsync(TimeSpan.FromSeconds(10), Ct)).AvailableVersion.ShouldBe("1.1.0");
+        _updater.Checks.ShouldBe(2);
     }
 
     [Fact]
@@ -209,11 +244,80 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Service.Status.Phase.ShouldBe(UpdatePhase.Restarting);
         _lifetime.Received(1).StopApplication();
-        _updater.Applied.ShouldBe(0);
+        _updater.Applied.ShouldBeEmpty();
 
         Service.ApplyDownloaded().ShouldBeNull();
 
-        _updater.Applied.ShouldBe(1);
+        _updater.Applied.ShouldBe(["1.1.0"]);
+    }
+
+    [Fact]
+    public async Task Restart_ends_a_check_the_user_asked_for()
+    {
+        _updater.Available = "1.1.0";
+        await Service.CheckAsync(Ct);
+        _updater.IsUnreachable = true;
+        var running = Service.CheckAsync(Ct);
+        var waiting = Service.CheckAsync(Ct);
+
+        Service.StartRestartToUpdate().ShouldBeTrue();
+        Service.StartRestartToUpdate().ShouldBeFalse();
+
+        (await running.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Phase.ShouldBe(UpdatePhase.Downloading);
+        (await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Phase.ShouldBe(UpdatePhase.Downloading);
+        await _updater.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        _updater.Checks.ShouldBe(2);
+        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Downloading, DownloadProgress: 0, Error: null));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1.2.0")]
+    public async Task Restart_installs_the_offered_release_whatever_a_running_check_finds(string? found)
+    {
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _lifetime.When(l => l.StopApplication()).Do(_ => stopped.TrySetResult());
+        _updater.Available = "1.1.0";
+        await Service.CheckAsync(Ct);
+        _updater.Available = found;
+        _updater.AfterCheck = () => Service.StartRestartToUpdate().ShouldBeTrue();
+
+        (await Service.CheckAsync(Ct)).AvailableVersion.ShouldBe("1.1.0");
+        await _updater.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        _updater.Download.SetResult();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Service.Status.AvailableVersion.ShouldBe("1.1.0");
+        Service.ApplyDownloaded().ShouldBeNull();
+        _updater.Applied.ShouldBe(["1.1.0"]);
+    }
+
+    [Fact]
+    public async Task A_check_that_fails_when_the_update_starts_does_not_fail_the_request()
+    {
+        _updater.Available = "1.1.0";
+        await Service.CheckAsync(Ct);
+        _updater.CheckFailure = new HttpRequestException("offline");
+        _updater.AfterCheck = () => Service.StartRestartToUpdate().ShouldBeTrue();
+
+        var status = await Service.CheckAsync(Ct);
+
+        status.Phase.ShouldBe(UpdatePhase.Downloading);
+        status.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Checks_work_again_after_a_failed_update()
+    {
+        _updater.Available = "1.1.0";
+        _updater.DownloadFailure = new IOException("disk full");
+        await Service.CheckAsync(Ct);
+        Service.StartRestartToUpdate().ShouldBeTrue();
+        _updater.Download.SetResult();
+        await WaitForAsync(() => Service.Status.Error is not null);
+        _updater.Available = "1.2.0";
+
+        (await Service.CheckAsync(Ct)).ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.2.0", UpdatePhase.Idle, DownloadProgress: null, Error: null));
     }
 
     [Fact]
@@ -224,7 +328,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
 
         Service.ApplyDownloaded().ShouldBeNull();
 
-        _updater.Applied.ShouldBe(0);
+        _updater.Applied.ShouldBeEmpty();
     }
 
     [Fact]
@@ -262,7 +366,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         await WaitForAsync(() => Service.Status.Error is not null);
 
         Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: error));
-        _updater.Applied.ShouldBe(0);
+        _updater.Applied.ShouldBeEmpty();
         _lifetime.DidNotReceive().StopApplication();
         await WaitForAsync(Service.StartRestartToUpdate);
     }

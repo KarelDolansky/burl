@@ -11,7 +11,15 @@ import type {
 } from '../api/settings';
 import { usePreferences } from '../app/usePreferences';
 import { highlightLabels, whitespaceLabels } from '../diff/diffLabels';
-import { CheckboxField, NumberField, SelectField, SettingsSection, TextField } from './fields';
+import { CheckForUpdatesButton } from '../shell/CheckForUpdatesButton';
+import {
+  CheckboxField,
+  NumberField,
+  SelectField,
+  settingsButtonClass,
+  SettingsSection,
+  TextField,
+} from './fields';
 
 function options<T extends string>(labels: Record<T, string>): { value: T; label: string }[] {
   return (Object.entries(labels) as [T, string][]).map(([value, label]) => ({ value, label }));
@@ -229,10 +237,14 @@ export function PreferenceSettings() {
         <CheckboxField
           label="Check for updates automatically"
           checked={preferences.checkForUpdates}
+          hint="Burl looks for a newer version when it starts and every 6 hours. It installs nothing without your click."
           onChange={(checkForUpdates) => {
             update({ checkForUpdates });
           }}
         />
+        <div>
+          <CheckForUpdatesButton className={settingsButtonClass} />
+        </div>
       </SettingsSection>
     </>
   );

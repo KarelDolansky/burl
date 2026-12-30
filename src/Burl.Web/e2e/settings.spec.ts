@@ -18,8 +18,8 @@ test('theme and code font size from the settings apply at once', async ({ openBu
   await expect(line).toHaveCSS('height', '24px');
 });
 
-test('the start page and the settings show the installed version', async ({ openBurl }) => {
-  const page = await openBurl([]);
+test('the start page and the settings show the installed version', async ({ openBurl, workDirectory }) => {
+  const page = await openBurl([], workDirectory);
   const version = page.getByText(/^Burl \d+\.\d+\.\d+/);
   await expect(page.getByRole('heading', { name: 'Open a repository' })).toBeVisible();
   await expect(version).toBeVisible();
@@ -27,6 +27,32 @@ test('the start page and the settings show the installed version', async ({ open
   await page.keyboard.press('Control+Comma');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await expect(version).toBeVisible();
+});
+
+test('updates are checked from the start page, the settings and the command palette', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const page = await openBurl([], workDirectory);
+  const bar = page.getByRole('status', { name: 'Update' });
+  const answer = 'This build of Burl does not update itself.';
+  const check = page.getByRole('button', { name: 'Check for updates', exact: true });
+
+  await check.click();
+  await expect(bar).toContainText(answer);
+  await bar.getByRole('button', { name: 'Close' }).click();
+  await expect(bar).toBeHidden();
+
+  await page.keyboard.press('Control+Comma');
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await check.click();
+  await expect(bar).toContainText(answer);
+  await bar.getByRole('button', { name: 'Close' }).click();
+
+  await page.keyboard.press('Control+KeyK');
+  await page.keyboard.type('check for updates');
+  await page.keyboard.press('Enter');
+  await expect(bar).toContainText(answer);
 });
 
 test('the Slate dark theme tints the panels and stays after a reload', async ({

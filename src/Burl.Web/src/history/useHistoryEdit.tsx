@@ -30,7 +30,7 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [published, setPublished] = useState<PublishedOn | null>(null);
   const load = useMutation({
-    mutationFn: ({ from }: { from: string; branch: string }) => fetchEditableHistory(repoId, from),
+    mutationFn: (start: { from: string; branch: string }) => fetchEditableHistory(repoId, start.from),
     onSuccess: (history, { branch }) => {
       runner.dismissFailure();
       setEdit({ branch, history, rows: editRows(history.commits) });

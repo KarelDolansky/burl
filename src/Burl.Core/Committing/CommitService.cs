@@ -87,7 +87,7 @@ public static class CommitService
 
                 if (await OperationDetails.AutoStashAsync(session, OperationInProgress.Merge, token) is { } stash)
                 {
-                    await FilesInTheWay.EnsureNoneForStashAsync(session, stash, token);
+                    await FilesInTheWay.EnsureNoneForAutoStashAsync(session, stash, rest: [], token);
                 }
 
                 await TreesAhead.WriteStagedAsync(session, token);

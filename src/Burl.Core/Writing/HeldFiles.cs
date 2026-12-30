@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Microsoft.Win32.SafeHandles;
+using Burl.Core.Storage;
 
 namespace Burl.Core.Writing;
 
@@ -17,14 +17,6 @@ internal static partial class HeldFiles
     private const int AccessDenied = 13;
     private const int ReadOnlyFileSystem = 30;
 
-    private const uint DeleteAccess = 0x0001_0000;
-    private const uint WriteAccess = 0x2;
-    private const uint OpenExisting = 3;
-    private const uint OpenLinkItself = 0x0020_0000;
-    private const uint BackupSemantics = 0x0200_0000;
-    private const int WindowsAccessDenied = 5;
-    private const int SharingViolation = 32;
-    private const int LongPath = 260;
     private const int FirstWait = 10;
     private const int LastWait = 160;
 
@@ -89,8 +81,9 @@ internal static partial class HeldFiles
     [SupportedOSPlatform("windows")]
     private static bool IsHeldOnWindows(string location)
     {
-        var error = ErrorOfOpening(location, DeleteAccess | WriteAccess, OpenLinkItself);
-        if (error == WindowsAccessDenied)
+        var error = WindowsFile.ErrorOfOpening(
+            location, WindowsFile.DeleteAccess | WindowsFile.WriteAccess, WindowsFile.ShareNothing, WindowsFile.OpenLinkItself);
+        if (error == WindowsFile.AccessDenied)
         {
             if (Directory.Exists(location))
             {
@@ -98,29 +91,13 @@ internal static partial class HeldFiles
             }
 
             // git also deletes a read-only file and, with the backup privilege of an administrator, one that denies it.
-            error = ErrorOfOpening(location, DeleteAccess, OpenLinkItself | BackupSemantics);
+            error = WindowsFile.ErrorOfOpening(
+                location, WindowsFile.DeleteAccess, WindowsFile.ShareNothing, WindowsFile.OpenLinkItself | WindowsFile.BackupSemantics);
         }
 
-        return error is SharingViolation or WindowsAccessDenied;
+        return error is WindowsFile.SharingViolation or WindowsFile.AccessDenied;
     }
-
-    [SupportedOSPlatform("windows")]
-    private static int ErrorOfOpening(string location, uint access, uint flags)
-    {
-        using var handle = CreateFile(Extended(location), access, share: 0, 0, OpenExisting, flags, 0);
-        return handle.IsInvalid ? Marshal.GetLastPInvokeError() : 0;
-    }
-
-    /// <summary>Windows takes a long path only in this form.</summary>
-    internal static string Extended(string location) =>
-        location.Length < LongPath || location.StartsWith(@"\\?\", StringComparison.Ordinal) ? location
-        : location.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + location[2..]
-        : @"\\?\" + location;
 
     [LibraryImport("libc", EntryPoint = "access", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Access(string path, int mode);
-
-    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    private static partial SafeFileHandle CreateFile(
-        string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
 }

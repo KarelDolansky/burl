@@ -90,7 +90,7 @@ public sealed class BinaryAsTextTests : IDisposable
         damaged.ShouldNotBeEmpty();
         var failure = await Should.ThrowAsync<BinaryAsTextException>(StashAsync);
 
-        failure.IsApplied.ShouldBeFalse();
+        failure.Damage.ShouldBe(BinaryDamage.Prevented);
         failure.Paths.ShouldBe(damaged, ignoreOrder: true);
         _repository.Git("stash", "list").ShouldBeEmpty();
         Read("0-image").ShouldBe(Image);
@@ -132,7 +132,7 @@ public sealed class BinaryAsTextTests : IDisposable
 
         var failure = await Should.ThrowAsync<BinaryAsTextException>(PopAsync);
 
-        failure.IsApplied.ShouldBeTrue();
+        failure.Damage.ShouldBe(BinaryDamage.StashApplied);
         failure.Paths.ShouldBe(["logo.png", "new logo.png"]);
         Read("logo.png").ShouldNotBe(Image);
         _repository.Git("rev-parse", "stash@{0}:logo.png", "stash@{0}^3:new logo.png").Split('\n', StringSplitOptions.TrimEntries).ShouldBe([IdOf(Image), IdOf(Image)]);

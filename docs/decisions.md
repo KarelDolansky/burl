@@ -466,7 +466,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
   settings in a pull. git also ends with success when it could not apply the changes, for example because a hook changed
   the same file, and leaves them in the list with one line on its standard error. Burl reads that line too (409
-  `changes-put-aside`), but not when the changes are back with conflicts, which the status shows.
+  `changes-put-aside`), but not when the changes are back with conflicts, which the status shows. Changes that are back can
+  have other line endings than before, see "Binary files in changes that git puts aside".
 - **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
   resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
   fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
@@ -631,23 +632,40 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   are, nearly all of them for the flushes of the commits and the ref, without which a power cut could take the stash. A
   stash of 400 files takes 0.3 s instead of 1.4. Files with a required filter are left out, because Git LFS would run
   twice. If a content cannot be written ahead, the stash writes it as before.
-- **Binary files that `.gitattributes` calls text.** With `* text` or `* eol=lf` git converts line endings in every file,
-  an image too; only `text=auto` looks at the content. It stores each CR LF as LF, or writes LF as CR LF later, warns on
-  its standard error and ends with success. A stash and a pop damaged an image for good that way: 5443 bytes became
-  5391, and nobody said a word. So Burl looks for such files before it stashes, and before a merge, rebase or pull that
-  may put changes aside (`BinaryAsText`), and does nothing when there is one (409 `binary-as-text`). Staging leaves the
-  file in the folder as it is, so it is not refused, but when it is done an error names the files that the index has with
-  other bytes (409 `staged-otherwise`). An applied stash is compared with the files afterwards, because the attributes may be others than
-  when it was made, for example on another branch. A binary file whose line feeds git converted then keeps the stash in the
-  list, also after a pop (409 `binary-as-text` again); one that git merged is not damaged. A
-  new `.gitattributes` that goes into the stash comes back last, so the others have to be safe without it as well. The
-  messages say which line to add: `*.png -text`. A file is binary when git's own rule for
+- **Binary files that `.gitattributes` calls text.** With `* text` or `* eol=lf` git converts line endings in every
+  file, an image too; only `text=auto` looks at the content. It stores each CR LF as LF, or writes LF as CR LF later,
+  warns on its standard error and ends with success. A stash and a pop damaged an image for good that way: 5443 bytes
+  became 5391, and nobody said a word. So Burl looks for such files before it stashes, and before a merge, rebase or
+  pull that may put changes aside (`BinaryAsText`), and does nothing when there is one (409 `binary-as-text`). Staging
+  leaves the file in the folder as it is, so it is not refused, but when it is done an error names the files that the
+  index has with other bytes (409 `staged-otherwise`). An applied stash is compared with the files afterwards, because
+  the attributes may be others than when it was made, for example on another branch. A binary file whose line feeds git
+  converted then keeps the stash in the list, also after a pop (409 `binary-as-text` again); one that git merged is not
+  damaged. The stash also stays when a file has other line endings that git does not see, when a file of the stash is
+  not in the folder, which happens to git 2.30 in a sparse checkout, and when the comparison fails (409
+  `stash-not-dropped`). A new `.gitattributes` that goes into the stash comes back last, so the others have to be safe
+  without it as well. The messages say which line to add: `*.png -text`. A file is binary when git's own rule for
   `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
   endings. The changed files are read first, and `check-attr` runs only when one of them is binary. Staging starts from
   git's warnings and costs nothing without them; where `core.safecrlf=false` hides them, Burl turns them on for the
   command. With `core.safecrlf=true` git refuses itself. Texts with mixed line endings are not reported: to convert them
   is what the attribute is for. Left out are files that a filter changes first, such as Git LFS, and texts in UTF-16 or
   UTF-32 with a `working-tree-encoding`.
+- **Binary files in changes that git puts aside.** An automatic stash comes back with the attributes and settings of
+  that moment, for example with those of the pulled commits, and under the names that the files have there. git deletes
+  its copy then. The attributes are those that git has merged, and nothing short of the merge itself can tell them. So
+  `ReturningChanges` says what counts only where one side alone changes `.gitattributes`, and Burl refuses a merge,
+  rebase, pull, continue, skip, abort or commit that would damage a binary file by it (409 `binary-as-text`). In all
+  other cases it goes on, because to refuse everything that is not certain also refused the pull right after the user
+  had committed the line that Burl asks for. For them, for git before 2.43, which cannot read the attributes of a
+  commit, and for what a hook or another program writes meanwhile, Burl compares the files with the stash when git says
+  `Applied autostash`, also those that were renamed. When git has converted one, Burl adds the stash to the list and
+  says so (409 `binary-as-text`), and also when a file is not there or the comparison fails (409 `changes-put-aside`):
+  the write is done then, so it must not look like a failure of it. Known limits, where the damage is found only
+  afterwards: an abort while a `.gitattributes` that git does not track calls the files text and the operation or the
+  changes contain another one, and a partial clone that does not have the `.gitattributes` of the other side yet. The
+  line for these cases goes to the end of `.git/info/attributes`, because that counts more than every `.gitattributes`
+  that git may check out; in a linked worktree and in a submodule `.git` is a file, so the message names the whole path.
 - **Files that are always changed.** The repository can have a file in another form than `.gitattributes` asks for: a text
   with CR LF under `* text`, a file that Git LFS should have, one from before a filter or an encoding was set. git takes
   such a file for changed as soon as it has written it, and it does not overwrite a changed file, so a stash with one of
@@ -1296,12 +1314,23 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
   sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
   user did not touch. A notice asks for another encoding, and a save checks the file again (422 `lossy-encoding`).
-- **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, then
-  `File.Replace` (`ReplaceFile` on Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the
-  permission bits, so an executable script stays executable). Hard links to the file are not kept, as with any editor
-  that saves atomically. Read-only files answer 422 `file-read-only`. On Windows another program that has
-  the file open for a moment, such as a virus scanner, refuses the replacement, so it is tried again for half a second
-  (`FileReplacement`, also for Burl's own files).
+- **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, is renamed over
+  the target, so at any moment, also after a power cut, the name leads to the old or the new file. On Unix the
+  permission bits are copied first, so an executable script stays executable. Hard links to the file are not kept, as
+  with any editor that saves atomically. Read-only files, and on Windows files that the user has no right to write or
+  delete, answer 422 `file-read-only`.
+- **Atomic replace on Windows.** `ReplaceFile` moves the target away first: a program that opened the file at that moment
+  found none. So Burl gives the temporary file what Windows stores beside the content (`WindowsFile`): the access
+  rights, further data streams, the hidden, system and "not indexed" marks, the creation time, and the users who can
+  decrypt an encrypted file. A single file loses its compression, 8.3 name, object id and extended attributes, as with
+  `ReplaceFile`; WSL keeps Linux permissions in the last ones on a drive mounted with `metadata`. The file stays closed
+  to others until it is written, so no virus scanner gets in between. Windows refuses the rename while the target is open
+  anywhere, so it is tried again for half a second (`FileReplacement`, also for Burl's own files). For a program that
+  keeps the file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but
+  measured on NTFS, a program that opens the file during such a rename can find none, so it is not the first choice.
+- **A swap that fails halfway.** A file system that deletes the target before it renames can fail in between. Then the
+  temporary file is the only copy: it takes the free place, and when that fails, it stays and the error names it. This
+  counts only right after a failed swap, so a file that another program deletes between two attempts stays deleted.
 - **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
   switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
   version onto the new branch. So a save waits for Burl's writes in the same working tree
@@ -1728,16 +1757,21 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The updater waits for that
   only a minute, and closing Burl waits for a running write, whose hooks may take longer; so starting the updater is the
   last thing Burl does. The status is `GET /api/app/update`, and every change is announced as the `update-changed` app
-  event.
+  event. The user can also check at any time ("Check for updates", also when the background check is off); the same bar
+  shows the answer, wherever the check was started, and offers a postponed version again. A check that failed in the
+  background is only logged. A check that the user starts waits for one that is already running, so a check ends after
+  `Burl:Updates:CheckTimeout` (30 seconds). "Restart to update" ends a running check and installs the version it named,
+  whatever that check would have found.
 - **Linux minimum: glibc 2.38** (Debian 13, Ubuntu 24.04, current Fedora). The window library's native part from
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages
   (`scripts/appimage-smoke-test.sh`).
 - **CI on Windows** (`ci.yml`) is what a pull request waits for, because processes and the system drive are slow there.
-  The .NET tests and the browser tests therefore run on two Windows runners each, and NuGet packages are kept on the
-  drive of the workspace (`.github/actions/setup`). Temporary files stay on the system drive: on the other one git was
-  sometimes denied access to a file that the tests only read. Checks whose result does not depend on the system
-  (`dotnet format`, vulnerable packages) run only on Linux.
+  The Core tests, thousands of which start git, therefore share four Windows runners (`scripts/test-part.sh` gives each a
+  part of the test classes), the browser tests two, and NuGet packages are kept on the drive of the workspace
+  (`.github/actions/setup`). Temporary files stay on the system drive: on the other one git was sometimes denied access
+  to a file that the tests only read. Checks whose result does not depend on the system (`dotnet format`, vulnerable
+  packages) run only on Linux.
 - **Releases** (`release.yml`, on a `vX.Y.Z` tag): the tagged commit must have passed the CI of `main`, which always
   runs every check, so the tests do not run a second time; it must also list the version in `CHANGELOG.md`
   (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only through pull requests). The command

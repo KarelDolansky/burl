@@ -152,7 +152,8 @@ internal static class FilesInTheWay
             throw new MarkedFilesChangedException(unseen.Marked);
         }
 
-        await EnsureResettableAsync(session, cancellationToken);
+        // A strategy such as ours can leave out what the commit changes.
+        await EnsureResettableAsync(session, stashes && !settings.HasOwnOptions ? commit : null, cancellationToken);
         if (stashes)
         {
             await EnsureNothingIsOnlyStagedAsync(session, cancellationToken);
@@ -254,22 +255,44 @@ internal static class FilesInTheWay
         return step.Changes;
     }
 
+    /// <summary>Checks the changes that git has put aside itself, before the step that brings them back.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit with the changes.</param>
+    /// <param name="rest">What a rebase applies before; nothing for a merge.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="BinaryAsTextException">git would damage binary files.</exception>
+    public static async Task EnsureNoneForAutoStashAsync(WriteSession session, string stash, IReadOnlyList<MergeStep> rest, CancellationToken cancellationToken)
+    {
+        var changes = await EnsureNoneForStashAsync(session, stash, cancellationToken);
+        if (await ReturningChanges.AfterRestAsync(session, stash, changes, rest, cancellationToken) is { } returning)
+        {
+            await BinaryAsText.EnsureNoneComesBackAsync(session, changes.Contents, returning, cancellationToken);
+        }
+    }
+
     /// <summary>
-    /// Finds the files that a stash replaces after a reset. The caller copies them first, like those of
-    /// <see cref="OfResetAsync"/>.
+    /// Finds the files that changes replace which git has put aside itself and brings back after a reset. The caller copies
+    /// them first, like those of <see cref="OfResetAsync"/>.
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit of the stash.</param>
     /// <param name="commit">The commit of the reset.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesInTheWayException">A directory is in place of a file, or a file in place of a directory.</exception>
-    public static async Task<IReadOnlyList<string>> OfStashAsync(WriteSession session, string stash, string commit, CancellationToken cancellationToken)
+    /// <exception cref="BinaryAsTextException">git would damage binary files.</exception>
+    public static async Task<IReadOnlyList<string>> OfAutoStashAsync(WriteSession session, string stash, string commit, CancellationToken cancellationToken)
     {
         var step = await StepOfStashAsync(session, stash, cancellationToken);
         var found = await FindAsync(session, step.Changes.Written, new RenamedDirectories(commit, [step]), cancellationToken);
         ThrowIfAny([.. found.Where(path => FileType.Of(Path.Combine(session.Repository.WorkingTree!, path)) is not (FileKind.Regular or FileKind.SymbolicLink)
             || step.Changes.Written.Any(file => file.Path != path && IsAtOrBelow(file.Path, path)))]);
         await EnsureWritableAsync(session, [step], cancellationToken);
+        if (await ReturningChanges.AfterAbortAsync(session, stash, step.Changes, cancellationToken) is { } returning)
+        {
+            await BinaryAsText.EnsureNoneComesBackAsync(session, step.Changes.Contents, returning, cancellationToken);
+        }
+
         await WrittenContents.PrepareForMergeAsync(session, [step.Changes], readOthers: null, cancellationToken);
         return found;
     }
@@ -313,7 +336,7 @@ internal static class FilesInTheWay
         {
             // The branch is there already, so git rebases nothing.
             await EnsureNoneDisplacedAsync(session, cancellationToken);
-            await EnsureRebaseResetsAsync(session, isPull, cancellationToken);
+            await EnsureRebaseResetsAsync(session, onto: null, isPull, cancellationToken);
             return;
         }
 
@@ -352,7 +375,7 @@ internal static class FilesInTheWay
         await EnsureNoneDisplacedAsync(session, cancellationToken);
         await EnsureNoneUnseenAsync(session, steps, cancellationToken);
         await EnsureWritableAsync(session, changes, cancellationToken);
-        await EnsureRebaseResetsAsync(session, isPull, cancellationToken);
+        await EnsureRebaseResetsAsync(session, onto, isPull, cancellationToken);
         await WrittenContents.PrepareForMergeAsync(session, changes, () => Task.FromResult(own), cancellationToken);
     }
 
@@ -361,14 +384,16 @@ internal static class FilesInTheWay
     /// <param name="onto">The base.</param>
     /// <param name="tip">The last commit that is applied.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>What the commits change, those that are applied already included.</returns>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
-    public static async Task EnsureNoneForRestOfRebaseAsync(WriteSession session, string onto, string tip, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<MergeStep>> EnsureNoneForRestOfRebaseAsync(WriteSession session, string onto, string tip, CancellationToken cancellationToken)
     {
         var steps = await TreeChanges.OfRangeAsync(session, $"{onto}..{tip}", cancellationToken);
         await EnsureNoneAsync(session, WrittenBy(steps), new RenamedDirectories("HEAD", steps), cancellationToken);
         await EnsureNoneUnseenAsync(session, steps, cancellationToken);
         await EnsureWritableAsync(session, steps, cancellationToken);
         await WrittenContents.PrepareForMergeAsync(session, [.. steps.Select(step => step.Changes)], readOthers: null, cancellationToken);
+        return steps;
     }
 
     /// <summary>The file itself when it exists, or what stands in place of one of its directories.</summary>
@@ -487,12 +512,12 @@ internal static class FilesInTheWay
     /// </summary>
     /// <exception cref="FilesHeldException">git could not replace some of the changed files.</exception>
     /// <exception cref="NamesTooLongException">git could not create some of the tracked files.</exception>
-    private static async Task EnsureRebaseResetsAsync(WriteSession session, bool isPull, CancellationToken cancellationToken)
+    private static async Task EnsureRebaseResetsAsync(WriteSession session, string? onto, bool isPull, CancellationToken cancellationToken)
     {
         LongNames.EnsureNone(session.Repository.WorkingTree!, await TrackedFilesAsync(session, cancellationToken));
         if (await AutoStash.IsSetAsync(session, "rebase", isPull, cancellationToken))
         {
-            await EnsureResettableAsync(session, cancellationToken);
+            await EnsureResettableAsync(session, onto, cancellationToken);
             await EnsureNothingIsOnlyStagedAsync(session, cancellationToken);
         }
     }
@@ -501,7 +526,10 @@ internal static class FilesInTheWay
     /// Checks that git can bring all files back to HEAD. When it cannot, their changes are in no stash. A tracked file that
     /// it cannot create is missing, so git tries to write it every time. The changes also have to come back as they were.
     /// </summary>
-    private static async Task EnsureResettableAsync(WriteSession session, CancellationToken cancellationToken)
+    /// <param name="session">The write.</param>
+    /// <param name="other">The commit that is merged, or the new base, before the changes come back; null for none.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    private static async Task EnsureResettableAsync(WriteSession session, string? other, CancellationToken cancellationToken)
     {
         var changes = await TreeChanges.FromWorkingTreeAsync(session, "HEAD", cancellationToken);
         var changed = changes.Written.Select(file => file.Path).Concat(changes.Deleted).ToList();
@@ -509,6 +537,11 @@ internal static class FilesInTheWay
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
         await RenamedInCase.EnsureNoneAsync(session, changes, untracked: [], cancellationToken);
         await BinaryAsText.EnsureNoneAsync(session, changed, commit: null, cancellationToken);
+        if (other is not null && await ReturningChanges.AfterAsync(session, other, changes, cancellationToken) is { } returning)
+        {
+            await BinaryAsText.EnsureNoneComesBackAsync(session, changed, returning, cancellationToken);
+        }
+
         session.Space.AddStashed(changed, andBack: true);
         changes = changes with { Commit = GitAttributes.SourceWithout(changed, changes.Commit) };
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
@@ -615,7 +648,7 @@ internal static class FilesInTheWay
 
     private static IEnumerable<WrittenFile> WrittenBy(IEnumerable<MergeStep> steps) => steps.SelectMany(step => step.Changes.Written);
 
-    private static async Task<IReadOnlyList<string>> MergeBasesAsync(WriteSession session, string one, string other, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<string>> MergeBasesAsync(WriteSession session, string one, string other, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["merge-base", "--all", one, other], NoneExitCodes, cancellationToken);
         return Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries);

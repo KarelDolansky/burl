@@ -145,8 +145,9 @@ git config --global difftool.burl.cmd 'burl difftool "$LOCAL" "$REMOTE" "$MERGED
 
 The installed version is shown in Settings and on the start page. Burl checks this repository's releases at
 startup and every 6 hours. When a newer version exists, a bar offers **Restart to update**; Burl downloads it
-only after that click and starts the new version. Turn the automatic check off with `"CheckForUpdates": false`
-under `"Preferences"` in the settings file (`%APPDATA%\Burl\settings.json`, `~/.config/burl/settings.json`).
+only after that click and starts the new version. **Check for updates** in Settings, on the start page or in the
+command palette looks at once, and offers again a version you put off with **Later**. Turn the automatic check off in
+Settings.
 
 ## Goals
 

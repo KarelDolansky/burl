@@ -137,8 +137,8 @@ test('offers the files of an interrupted discard', async ({ openBurl, fixtureRep
   await expect(row).toContainText('README.md');
   await expect(row).toContainText('(interrupted)');
   await row.getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(() => readFileSync(readme, 'utf8')).toBe(edited);
   await expect(notice).toBeHidden();
-  expect(readFileSync(readme, 'utf8')).toBe(edited);
 });
 
 test('asks to trust a repository with a hook before changing it', async ({ openBurl, fixtureRepository }) => {

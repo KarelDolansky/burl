@@ -19,6 +19,7 @@ import { useIsRestoringTabs, useStartupSettled } from '../tabs/useTabSession';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
 import { AppVersion } from './AppVersion';
+import { CheckForUpdatesButton } from './CheckForUpdatesButton';
 import { CloneDialog } from './CloneDialog';
 import { NewRepositoryDialog } from './NewRepositoryDialog';
 import { startRequestOf, startState } from './startRequest';
@@ -309,6 +310,7 @@ export function StartPage() {
         <div className="flex items-baseline gap-2">
           <h1 className="flex-1 text-lg font-semibold">Open a repository</h1>
           <AppVersion />
+          <CheckForUpdatesButton className="text-small text-accent hover:underline disabled:text-muted disabled:no-underline" />
         </div>
         <p className="text-muted">
           Choose a folder inside a Git repository. A repository on a server opens read-only over SSH: type{' '}

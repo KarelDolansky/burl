@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { startState } from '../shell/startRequest';
+import { useCheckForUpdates } from '../shell/useUpdateCheck';
 import { useCommand } from './useCommand';
 
-/** Handlers of the commands that work everywhere in the window: navigation, refresh, open and settings. */
+/** Handlers of the commands that work everywhere in the window: navigation, refresh, open, settings and updates. */
 export function GlobalCommands() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { check } = useCheckForUpdates();
   useCommand('navigation.back', () => {
     void navigate(-1);
   });
@@ -28,5 +30,6 @@ export function GlobalCommands() {
   useCommand('app.settings', () => {
     void navigate('/settings');
   });
+  useCommand('app.checkForUpdates', check);
   return null;
 }

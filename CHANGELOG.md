@@ -2,6 +2,22 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.15.0] - 2026-12-30
+
+### Features
+
+- **updates:** Check for updates at any time: Check for updates in Settings, on the start page and in the command palette
+
+### Bug fixes
+
+- **stash:** Refuse a merge, rebase or pull that would bring binary files in changes that git puts aside (`autoStash`) back with other line endings, and keep the changes in a stash when it happens all the same
+- **stash:** Notice also a renamed file that git damages when it applies a stash, and keep a stash that git did not write completely
+- **updates:** End a check for updates that gets no answer after 30 seconds
+- **updates:** Restart to update also while Burl looks for a newer version, instead of refusing it after edits were discarded
+- **files:** Keep a file in place at any moment while it is saved on Windows, so no other program finds it missing
+- **files:** Say why a file cannot be saved on Windows: another program has it open, or the user may not change it
+- **files:** Never bring back a file that another program deletes while it is saved on Windows
+
 ## [1.14.0] - 2026-12-29
 
 ### Features
