@@ -397,15 +397,9 @@ public static class DiscardService
     /// <param name="cancellationToken">Cancels the reading.</param>
     private static async Task<IReadOnlySet<string>> StoredInGitAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
-        var objects = new List<(string Path, string ObjectId)>(paths.Count);
-        foreach (var batch in PathBatches.Split(paths))
-        {
-            var hashed = await session.ReadAsync(["hash-object", "--", .. batch], cancellationToken);
-            objects.AddRange(batch.Zip(Encoding.ASCII.GetString(hashed.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
-        }
-
-        var stored = await MissingContents.ReadSizesAsync(session, objects.Select(file => file.ObjectId), cancellationToken);
-        return objects.Where(file => stored.ContainsKey(file.ObjectId)).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+        var ids = await FileObjectId.AsStoredAsync(session, paths, cancellationToken);
+        var stored = await MissingContents.ReadSizesAsync(session, ids.Values, cancellationToken);
+        return ids.Where(file => stored.ContainsKey(file.Value)).Select(file => file.Key).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>The files that are missing in the working tree, also those under a new name there.</summary>

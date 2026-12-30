@@ -300,6 +300,28 @@ internal static class FilesInTheWay
         return step.Changes;
     }
 
+    /// <summary>
+    /// Checks that no file which a stash writes has local changes. git refuses such a stash too, but it brings back the untracked
+    /// files of the stash all the same, and they are in the way of the next try. A deleted file does not stop git.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="alwaysChanged">Files that git takes for changed whatever they have; they do not count.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="LocalChangesInTheWayException">There are such files.</exception>
+    public static async Task EnsureNoLocalChangesForStashAsync(WriteSession session, string stash, IReadOnlyList<string> alwaysChanged, CancellationToken cancellationToken)
+    {
+        var workingTree = session.Repository.WorkingTree!;
+        var changed = (await FilesWithChangesAsync(session, cancellationToken)).Except(alwaysChanged, StringComparer.Ordinal)
+            .Where(file => UnseenFiles.IsFile(workingTree, file))
+            .ToList();
+        var written = await WrittenOfAsync(session, changed, stash, [await StepOfStashAsync(session, stash, cancellationToken)], cancellationToken);
+        if (written.Count > 0)
+        {
+            throw new LocalChangesInTheWayException([.. written.Order(StringComparer.Ordinal)], areStaged: false, "stash");
+        }
+    }
+
     /// <summary>Checks the changes that git has put aside itself, before the step that brings them back.</summary>
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit with the changes.</param>
@@ -678,13 +700,7 @@ internal static class FilesInTheWay
             files.AddRange(changed);
         }
 
-        var touched = await TouchedAsync(session, files, steps, cancellationToken);
-        if (touched.Count > 0)
-        {
-            // A file that is the same on both sides already is not written.
-            touched.IntersectWith((await TreeChanges.ToIndexAsync(session, commit, cancellationToken)).Files);
-        }
-
+        var touched = await WrittenOfAsync(session, files, commit, steps, cancellationToken);
         ThrowIfAnyHidden(unseen.Hidden.Where(touched.Contains));
         if (touched.Count > 0)
         {
@@ -692,6 +708,19 @@ internal static class FilesInTheWay
         }
 
         return hasChanges;
+    }
+
+    /// <summary>Those of the files that git writes when it merges a commit. One that is the same on both sides already is not written.</summary>
+    private static async Task<HashSet<string>> WrittenOfAsync(
+        WriteSession session, List<string> files, string commit, IReadOnlyList<MergeStep> steps, CancellationToken cancellationToken)
+    {
+        var touched = await TouchedAsync(session, files, steps, cancellationToken);
+        if (touched.Count > 0)
+        {
+            touched.IntersectWith((await TreeChanges.ToIndexAsync(session, commit, cancellationToken)).Files);
+        }
+
+        return touched;
     }
 
     private static async Task<string> HeadAsync(WriteSession session, CancellationToken cancellationToken) =>
@@ -925,11 +954,11 @@ public sealed class MarkedFilesChangedException(IReadOnlyList<string> paths)
     public IReadOnlyList<string> Paths => paths;
 }
 
-/// <summary>A merge would change files with changes that are in no commit, or anything is staged; nothing was done.</summary>
-public sealed class LocalChangesInTheWayException(IReadOnlyList<string> paths, bool areStaged)
+/// <summary>A merge or stash would change files with changes that are in no commit, or anything is staged before a merge; nothing was done.</summary>
+public sealed class LocalChangesInTheWayException(IReadOnlyList<string> paths, bool areStaged, string changedBy = "merge")
     : Exception(areStaged
         ? $"Nothing was done: git merges only when nothing is staged. Commit, stash or unstage {FilesInTheWayException.Name(paths)} first."
-        : $"Nothing was done: the merge changes {FilesInTheWayException.Name(paths)}, which {(paths.Count == 1 ? "has" : "have")} changes that are in no commit. Commit or stash them first.")
+        : $"Nothing was done: the {changedBy} changes {FilesInTheWayException.Name(paths)}, which {(paths.Count == 1 ? "has" : "have")} changes that are in no commit. Commit or stash them first.")
 {
     public IReadOnlyList<string> Paths => paths;
 }

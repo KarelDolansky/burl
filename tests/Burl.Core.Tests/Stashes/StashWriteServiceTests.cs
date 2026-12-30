@@ -1,3 +1,4 @@
+using Burl.Core.Git;
 using Burl.Core.Stashes;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
@@ -409,9 +410,54 @@ public sealed class StashWriteServiceTests : IDisposable
         StashId(0).ShouldBe(stash);
     }
 
+    [Theory]
+    [InlineData(null, "changed\n", false, true)]
+    [InlineData(null, "changed\n", true, true)]
+    [InlineData("staged\n", "changed\n", false, true)]
+    [InlineData("stashed\n", "changed\n", false, false)]
+    [InlineData("stashed\n", null, true, false)]
+    [InlineData(null, "", false, false)]
+    public async Task ApplyAsync_BringsNoNewFilesWhenGitWouldRefuseTheStash(string? staged, string? changed, bool restoreIndex, bool isRefused)
+    {
+        _repository.WriteFile("a.txt", "stashed\n").WriteFile("new/file.txt", "new\n");
+        _repository.Git("stash", "push", "--include-untracked");
+        var stash = _repository.Git("rev-parse", "stash@{0}");
+        if (staged is not null)
+        {
+            _repository.WriteFile("a.txt", staged).Git("add", "a.txt");
+        }
+
+        if (changed is "")
+        {
+            _repository.DeleteFile("a.txt");
+        }
+        else if (changed is not null)
+        {
+            _repository.WriteFile("a.txt", changed);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var apply = () => StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex, Token);
+
+        if (isRefused)
+        {
+            var before = _repository.Git("status", "--porcelain");
+            var refused = await Should.ThrowAsync<LocalChangesInTheWayException>(apply);
+            refused.Paths.ShouldBe(["a.txt"]);
+            refused.Message.ShouldContain("the stash changes 'a.txt'");
+            _repository.Git("status", "--porcelain").ShouldBe(before);
+            _repository.Git("restore", "--staged", "--worktree", "a.txt");
+        }
+
+        (await apply()).Conflicts.ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("new/file.txt")).ShouldBe("new\n");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ApplyAsync_RestoresAFileInPlaceOfADirectoryTheStashDeletes()
     {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 34, 0), "Older git writes the untracked files first.");
         _repository.WriteFile("dir/inside.txt", "inside\n");
         _repository.Commit("Directory");
         Directory.Delete(_repository.FullPath("dir"), recursive: true);
@@ -427,22 +473,119 @@ public sealed class StashWriteServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("dir")).ShouldBe("now a file\n");
     }
 
-    [Fact]
-    public async Task ApplyAsync_BringsBackAFileThatWasOnlyTakenOutOfTheIndex()
+    [Theory]
+    [InlineData("changed\n", true, true)]
+    [InlineData("changed\n", true, false)]
+    [InlineData("changed\n", false, true)]
+    [InlineData("changed\n", false, false)]
+    [InlineData("a\n", true, true)]
+    [InlineData("a\n", true, false)]
+    public async Task ApplyAsync_BringsBackAFileThatWasTakenOutOfTheIndex(string content, bool pop, bool restoreIndex)
     {
-        _repository.Git("rm", "--quiet", "--cached", "a.txt");
-        _repository.WriteFile("a.txt", "changed\n");
-        var before = _repository.Git("status", "--porcelain");
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 34, 0), "Older git writes the untracked files first.");
+        _repository.WriteFile("b.txt", "stashed too\n").WriteFile("new.txt", "new\n").WriteFile("a.txt", content);
+        _repository.Git("rm", "--quiet", "--cached", "--force", "a.txt");
+        _repository.Git("stash", "push", "--quiet", "--include-untracked");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, evenIfFiltered: false, Token);
 
-        // git restores everything, yet may report the file it restored twice as an error.
-        var failure = await Record.ExceptionAsync(() =>
-            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: false, restoreIndex: true, Token));
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop, restoreIndex, Token)).Conflicts.ShouldBeFalse();
 
-        failure?.ShouldBeOfType<GitRefusedException>();
-        _repository.Git("status", "--porcelain").ShouldBe(before);
-        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("changed\n");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe(content);
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("stashed too\n");
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("new\n");
+        _repository.Git("ls-files", "a.txt").ShouldBe(restoreIndex ? "" : "a.txt");
+        string.IsNullOrEmpty(_repository.Git("stash", "list")).ShouldBe(pop);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_KeepsAStashWhoseFileHasOtherContentInTheCommitNow()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 34, 0), "Older git writes the untracked files first.");
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("b.txt", "stashed too\n").Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile("a.txt", "other\n").Commit("Other");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<StashFilesInTheWayException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token))).Paths.ShouldBe(["a.txt"]);
+
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("a.txt")]
+    [InlineData("dir")]
+    public async Task ApplyAsync_AppliesNothingWhenOlderGitWouldStopAtItsOwnFile(string file)
+    {
+        Assert.SkipWhen(InstalledGit.Version >= new GitVersion(2, 34, 0), "This git writes the untracked files last.");
+        _repository.WriteFile("dir/inside.txt", "inside\n").Commit("Directory");
+        _repository.Git("rm", "--quiet", "-r", "--cached", file);
+        if (file == "dir")
+        {
+            Directory.Delete(_repository.FullPath(file), recursive: true);
+        }
+
+        _repository.WriteFile(file, "changed\n").WriteFile("new.txt", "new\n");
+        _repository.Git("stash", "push", "--quiet", "--include-untracked");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<StashFilesInTheWayException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token));
+
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_SaysThatThereAreConflictsBesideAFileThatWasTakenOutOfTheIndex()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 34, 0), "Older git writes the untracked files first.");
+        _repository.WriteFile("b.txt", "b\n").Commit("Second");
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("b.txt", "stashed\n").Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile("b.txt", "other\n").Commit("Other");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: true, Token)).Conflicts.ShouldBeTrue();
+
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+        _repository.Git("status", "--porcelain").ShouldContain("UU b.txt");
+    }
+
+    [Fact]
+    public async Task ApplyAsync_AppliesNothingWhenTheStagedPartOfAChangedFileCannotComeBack()
+    {
+        _repository.WriteFile("b.txt", "b\n").Commit("Second");
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("b.txt", "stashed\n").Git("stash", "push", "--quiet");
+        _repository.WriteFile("a.txt", "local\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<StashIndexConflictException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: true, Token));
+
+        refused.Output.ShouldContain("'a.txt'");
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
+
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token)).Conflicts.ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("local\n");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("stashed\n");
+    }
+
+    [Fact]
+    public async Task ApplyAsync_LeavesAConflictInAChangedFileThatWasTakenOutOfTheIndex()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 34, 0), "Older git writes the untracked files first.");
+        _repository.WriteFile("a.txt", "changed\n");
+        _repository.Git("rm", "--quiet", "--cached", "--force", "a.txt");
+        _repository.Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile("a.txt", "other\n").Commit("Other");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token)).Conflicts.ShouldBeTrue();
+
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
     }
 
     [Theory]

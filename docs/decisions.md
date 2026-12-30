@@ -628,7 +628,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick or revert when it cleans
   the whole working tree, and popping the stash does not bring it back, so all changes are not stashed while one waits
   for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at one that exists, with
-  the other changes applied already; Burl looks first and applies nothing then (409 `stash-files-in-the-way`).
+  the other changes applied already; Burl looks first and applies nothing then (409 `stash-files-in-the-way`). git also
+  restores them when it refuses the rest because of a file with local changes, and then they were in the way of the next try. So
+  a stash with untracked files is refused before git starts (409 `local-changes-in-the-way`) when it writes such a file. The
+  staged part comes last, and git finds only then that a file has local changes; that is 409 `stash-index-conflict` before
+  anything is applied. A file whose deletion was staged while it stayed in the folder is in the stash twice, and git ends with
+  an error although it has restored it. Older git (before 2.34) ends with the same words before it has restored anything, so
+  Burl does not go by them: the stash is applied when each of its files is in the folder with its content. With older git such
+  a stash is refused at once. Whatever git ends with, files left in conflict are reported as conflicts.
 - **What an editor saves during a stash.** `git stash push` reads the changed files, writes each content until it is
   on the disk, and then sets the files back without another look at them. What an editor saves in between is in no file
   and in no stash. Because every write waits for the disk, that time was 0.2 s with 20 files and 1.2 s with 400. So Burl

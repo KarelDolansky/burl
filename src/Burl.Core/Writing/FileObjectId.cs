@@ -1,13 +1,15 @@
 using System.Security.Cryptography;
 using System.Text;
+using Burl.Core.Git;
 
 namespace Burl.Core.Writing;
 
-/// <summary>The id that bytes have as a blob, without the conversions of git.</summary>
+/// <summary>The id that the content of a file has as a blob.</summary>
 internal static class FileObjectId
 {
     private const string Blob = "blob";
 
+    /// <summary>The id of the bytes, without the conversions of git.</summary>
     /// <param name="content">The bytes.</param>
     /// <param name="length">The number of characters of an id of the repository.</param>
     public static string Of(ReadOnlySpan<byte> content, int length) => Of(Blob, content, length);
@@ -23,6 +25,7 @@ internal static class FileObjectId
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
+    /// <summary>The id of a file's bytes, without the conversions of git.</summary>
     /// <param name="location">The file.</param>
     /// <param name="length">The number of characters of an id of the repository.</param>
     /// <param name="cancellationToken">Cancels it.</param>
@@ -38,6 +41,25 @@ internal static class FileObjectId
         }
 
         return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>The ids that git would store files under, with its conversions.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="paths">Regular files, relative to the top level.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public static async Task<IReadOnlyDictionary<string, string>> AsStoredAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var ids = new Dictionary<string, string>(paths.Count, StringComparer.Ordinal);
+        foreach (var batch in PathBatches.Split(paths))
+        {
+            var hashed = await session.ReadAsync(["hash-object", "--", .. batch], cancellationToken);
+            foreach (var (path, id) in batch.Zip(Encoding.ASCII.GetString(hashed.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries)))
+            {
+                ids[path] = id;
+            }
+        }
+
+        return ids;
     }
 
     /// <summary>The hash of an object up to its content.</summary>

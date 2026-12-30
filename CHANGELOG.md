@@ -7,6 +7,8 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 ### Bug fixes
 
 - **staging:** Keep the staged content of a file that was deleted since: unstaging it, or staging another file in its place, dropped the only copy
+- **stash:** Apply nothing of a stash that git would refuse because of local changes; its new files stayed behind and blocked the next try
+- **stash:** Report conflicts as conflicts, and a stash as applied, also when git ends with another error because a file was taken out of the index
 
 ## [1.16.0] - 2026-12-30
 
