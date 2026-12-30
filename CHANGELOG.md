@@ -17,6 +17,9 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 - **operations:** Refuse to abort or skip while only the index has the content of a file that was deleted after it was staged, and say how to get it back
 - **operations:** Do not say that files were not written when git only finds a folder in place of a file that it deletes
 - **stash:** Apply nothing of a stash that git would refuse because of local changes; its new files stayed behind and blocked the next try, also with a folder in place of a file that was taken out of the index
+- **stash:** Refuse to restore the staged part of a stash when a folder is in place of one of its files, instead of applying the rest and saying that git refused
+- **stash:** Refuse a stash whose own files are in place of each other before anything is applied, and say how to get them out of it
+- **stash:** Report a stash as applied also when one of its changes was staged already and git ends with an error because of another file
 - **stash:** Report conflicts as conflicts, and a stash as applied, also when git ends with another error because a file was taken out of the index
 
 ## [1.16.0] - 2026-12-30

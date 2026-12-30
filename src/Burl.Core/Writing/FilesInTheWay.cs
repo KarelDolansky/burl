@@ -539,10 +539,7 @@ internal static class FilesInTheWay
         ThrowIfAnyHidden(unseen.Hidden.Where(touched.Contains));
     }
 
-    /// <summary>
-    /// The files that one of the merges may write or delete: those it changes, and those that got their name after the
-    /// merge's base when a file or directory was renamed on any side.
-    /// </summary>
+    /// <summary>The files that one of the merges may write or delete: those it changes, and those that a rename on any side can concern.</summary>
     private static async Task<HashSet<string>> TouchedAsync(WriteSession session, List<string> files, IReadOnlyList<MergeStep> steps, CancellationToken cancellationToken)
     {
         var touched = new HashSet<string>(StringComparer.Ordinal);
@@ -554,14 +551,40 @@ internal static class FilesInTheWay
         foreach (var step in steps)
         {
             touched.UnionWith(step.Changes.Written.Select(file => file.Path).Concat(step.Changes.Deleted).Intersect(files, StringComparer.Ordinal));
-            if (step.From is not null && await TreeChanges.ToIndexAsync(session, step.From, cancellationToken) is var current
-                && (current.Deleted.Count > 0 || step.Changes.Deleted.Count > 0))
+            if (step.From is not null)
             {
-                touched.UnionWith(current.Added.Intersect(files, StringComparer.Ordinal));
+                var current = await TreeChanges.ToIndexAsync(session, step.From, cancellationToken);
+                touched.UnionWith(ConcernedByRenames(current, step.Changes, [.. current.Added.Intersect(files, StringComparer.Ordinal)]));
             }
         }
 
         return touched;
+    }
+
+    /// <summary>
+    /// Those of the current side's new files that a merge writes or deletes because of a rename. git takes a file for renamed only
+    /// when its old name is gone, and a directory only when nothing is left in it, which is never so of the root.
+    /// </summary>
+    /// <param name="current">What the current side changed since the merge's base.</param>
+    /// <param name="merged">What the other side changed since.</param>
+    /// <param name="added">New files of the current side.</param>
+    private static IEnumerable<string> ConcernedByRenames(TreeChanges current, TreeChanges merged, List<string> added)
+    {
+        if (added.Count == 0)
+        {
+            return [];
+        }
+
+        // One of them can be a renamed file that the other side changed, or be where a file goes that the other side added to a renamed directory.
+        var left = current.Deleted.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
+        if (current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() || merged.Added.SelectMany(RepositoryPath.DirectoriesOf).Any(left.Contains))
+        {
+            return added;
+        }
+
+        // The other side can have renamed the directory of the file.
+        var gone = merged.Deleted.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
+        return added.Where(file => RepositoryPath.DirectoriesOf(file).Any(gone.Contains));
     }
 
     /// <summary>
