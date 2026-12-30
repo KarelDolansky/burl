@@ -754,6 +754,64 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.Git("diff", "--cached", "--name-only", "--diff-filter=MD", "--", "lib").ShouldBe(restoreIndex ? "lib" : "");
     }
 
+    /// <summary>Older git writes the untracked files, and stops then at the deleted file because the index still has it.</summary>
+    [Fact]
+    public async Task ApplyAsync_AppliesNothingOrAllWhenAFolderComesInPlaceOfADeletedFile()
+    {
+        _repository.WriteFile("app/new", "new\n").WriteFile("app/untracked", "untracked\n").Git("add", "app/new");
+        _repository.Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile("app", "file\n").Commit("File");
+        _repository.DeleteFile("app");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var apply = () => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token);
+
+        if (context.Capabilities.MergeKeepsLocalChanges)
+        {
+            await apply();
+            File.ReadAllText(_repository.FullPath("app/untracked")).ShouldBe("untracked\n");
+            File.ReadAllText(_repository.FullPath("app/new")).ShouldBe("new\n");
+        }
+        else
+        {
+            (await Should.ThrowAsync<LocalChangesInTheWayException>(apply)).Paths.ShouldBe(["app"]);
+            Directory.Exists(_repository.FullPath("app")).ShouldBeFalse();
+            _repository.Git("stash", "list").ShouldNotBeEmpty();
+        }
+    }
+
+    /// <summary>The folder app seems renamed to lib, where a file of the same name as the new one in app is.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ApplyAsync_KeepsAStashThatGitWasNotSureAbout(bool pop)
+    {
+        foreach (var file in (string[])["app/d", "lib/a", "lib/c"])
+        {
+            _repository.WriteFile(file, string.Concat(Enumerable.Range(1, 20).Select(line => $"{file} {line}\n")));
+        }
+
+        _repository.Commit("Folders");
+        _repository.Git("mv", "app/d", "lib/d");
+        _repository.WriteFile("untracked.txt", "untracked\n").Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile("app/c", "other\n").Commit("Next to it");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var apply = () => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop, restoreIndex: false, Token);
+
+        if (pop)
+        {
+            (await Should.ThrowAsync<StashNotDroppedException>(apply)).Message.ShouldContain("not sure");
+        }
+        else
+        {
+            (await apply()).Conflicts.ShouldBeFalse();
+        }
+
+        File.Exists(_repository.FullPath("lib/d")).ShouldBeTrue();
+        File.Exists(_repository.FullPath("app/d")).ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("untracked.txt")).ShouldBe("untracked\n");
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+    }
+
     /// <summary>The merge of older git does not notice the changes when the folder of the file was renamed.</summary>
     [Fact]
     public async Task ApplyAsync_KeepsLocalChangesInAMovedFolder()

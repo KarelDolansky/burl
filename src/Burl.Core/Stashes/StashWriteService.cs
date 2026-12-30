@@ -26,7 +26,8 @@ public static class StashWriteService
     /// <summary>What git before 2.31 says of a new file in place of a directory when it has applied the stash and unstages it (stable in the C locale).</summary>
     private const string NotUnstaged = " appears as both a file and as a directory";
 
-    private static readonly IReadOnlySet<int> RefusableExitCodes = new HashSet<int> { 0, 1 };
+    private const int ConflictExitCode = 1;
+    private static readonly IReadOnlySet<int> RefusableExitCodes = new HashSet<int> { 0, ConflictExitCode };
 
     /// <summary>Takes the place of the user's setting, with which git restores the index without <c>--index</c> too.</summary>
     private static readonly KeyValuePair<string, string> WithoutIndex = new("stash.index", "false");
@@ -245,12 +246,21 @@ public static class StashWriteService
             var isApplied = result.ExitCode == 0
                 || (CanBeApplied(result.StandardError)
                     && await IsAppliedAsync(session, commit, changed, untracked, ExistingFiles(result.StandardError), written, token));
-            if (isApplied)
+
+            // git reports a conflict and leaves none in the index when it was not sure where the files of a renamed folder belong.
+            var isUncertain = !isApplied && !restoreIndex && !wasUnmerged && result.ExitCode == ConflictExitCode && written.Count > 0
+                && await IsAppliedAsync(session, commit, changed, untracked, existing: [], written, token);
+            if (isApplied || isUncertain)
             {
                 if (session.NotWritten is null)
                 {
                     var untouched = before.Select(file => file.Content.Path).Except(written, StringComparer.Ordinal);
                     await EnsureAppliedAsItWasAsync(session, commit, [.. before.Select(file => file.Content)], untouched.ToHashSet(StringComparer.Ordinal));
+                }
+
+                if (pop && isUncertain)
+                {
+                    throw StashNotDroppedException.NotCertain();
                 }
 
                 if (pop && session.NotWritten is null)

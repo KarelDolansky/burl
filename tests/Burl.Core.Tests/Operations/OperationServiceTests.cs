@@ -910,6 +910,73 @@ public sealed class OperationServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("only copy\n");
     }
 
+    /// <summary>Both sides have a file of that name elsewhere, or a file was only added next to a renamed one. git does not touch the changed file then.</summary>
+    [Theory]
+    [InlineData("merge", false)]
+    [InlineData("merge", false, "recursive")]
+    [InlineData("merge", true)]
+    [InlineData("cherry-pick", false)]
+    [InlineData("cherry-pick", false, "recursive")]
+    [InlineData("cherry-pick", true)]
+    [InlineData("revert", false)]
+    [InlineData("revert", true)]
+    public async Task ALocalChangeOfAFileThatNoRenameConcerns_DoesNotStopIt(string operation, bool isNew, string? strategy = null)
+    {
+        var writer = Writers.CreateTrusting();
+        if (strategy is not null)
+        {
+            _repository.Git("config", "pull.twohead", strategy);
+        }
+
+        var dates = string.Concat(Enumerable.Range(1, 9).Select(line => $"date {line}\n"));
+        _repository.WriteFile("src/app/index.ts", "index\n").WriteFile("src/util/dates.ts", dates).Commit("Base");
+        _repository.Git("switch", "--quiet", "--create", "side");
+        if (isNew)
+        {
+            _repository.WriteFile("src/util/dates.ts", dates + "more\n");
+        }
+        else
+        {
+            _repository.WriteFile("src/cart/index.ts", "cart\n");
+        }
+
+        _repository.Commit("Side");
+        _repository.Git("switch", "--quiet", "--create", "back");
+        _repository.Git("revert", "--no-edit", "HEAD");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.Git("mv", "src/util/dates.ts", "src/util/time.ts");
+        _repository.WriteFile("src/app/index.ts", "index of main\n").WriteFile("src/basket.ts", "basket\n").Commit("Main");
+        if (operation == "revert" && !isNew)
+        {
+            _repository.WriteFile("src/cart/index.ts", "cart\n").Commit("Cart");
+        }
+
+        var file = isNew ? "src/basket.ts" : "src/app/index.ts";
+        _repository.WriteFile(file, "only copy\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Task StartAsync() => operation switch
+        {
+            "merge" => OperationService.MergeAsync(writer, context, "main", "refs/heads/side", Timeout, Token),
+            "cherry-pick" => OperationService.CherryPickAsync(writer, context, "main", _repository.Git("rev-parse", "side"), Timeout, Token),
+            _ => OperationService.RevertAsync(writer, context, "main", _repository.Git("rev-parse", isNew ? "back" : "side"), Timeout, Token),
+        };
+
+        if (isNew && !context.Capabilities.MergeKeepsLocalChanges)
+        {
+            // Older git replaces a renamed file, and only git knows which one that is.
+            (await Should.ThrowAsync<LocalChangesInTheWayException>(StartAsync)).Paths.ShouldBe([file]);
+        }
+        else
+        {
+            await StartAsync();
+            (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+            File.Exists(_repository.FullPath("src/cart/index.ts")).ShouldBe(!isNew && operation != "revert");
+            File.ReadAllText(_repository.FullPath("src/util/time.ts")).ShouldBe(isNew ? dates + "more\n" : dates);
+        }
+
+        File.ReadAllText(_repository.FullPath(file)).ShouldBe("only copy\n");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

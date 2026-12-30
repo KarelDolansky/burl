@@ -201,6 +201,56 @@ public sealed class OperationCopiesTests : IDisposable
     }
 
     [Theory]
+    [InlineData("rebase", "abort", "assume-unchanged")]
+    [InlineData("cherry-pick", "abort", "skip-worktree")]
+    [InlineData("cherry-pick", "skip", "assume-unchanged")]
+    [InlineData("merge", "abort", "skip-worktree")]
+    public async Task GivingUp_IsRefusedWhileOnlyTheIndexHasWhatTheUserStagedAndGitDoesNotShowIt(string operation, string step, string mark)
+    {
+        Stop(operation);
+        _repository.WriteFile("b.txt", "mine\n").Git("add", "b.txt");
+        _repository.Git("update-index", "--" + mark, "b.txt");
+        _repository.DeleteFile("b.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => GiveUpAsync(step, context));
+
+        refused.Paths.ShouldBe(["b.txt"]);
+        refused.Kind.ShouldBe(InTheWay.StagedAndMarked);
+        _repository.Git("show", ":b.txt").ShouldBe("mine");
+
+        // As the message says.
+        _repository.Git("update-index", "--no-" + mark, "b.txt");
+        (await Should.ThrowAsync<FilesInTheWayException>(() => GiveUpAsync(step, context))).Kind.ShouldBe(InTheWay.DeletedSinceStaged);
+        await StagingService.StageAsync(Writer, context, ["b.txt"], Token);
+        await GiveUpAsync(step, context);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        Read("b.txt").ShouldBe("b\n");
+    }
+
+    /// <summary>git itself stages a merged file outside of the sparse checkout without writing it.</summary>
+    [Fact]
+    public async Task GivingUp_IsNotRefusedForFilesOutsideOfASparseCheckout()
+    {
+        var lines = Enumerable.Range(1, 9).Select(line => $"line {line}").ToList();
+        _repository.WriteFile("out/file.txt", string.Join('\n', lines) + "\n").Commit("Folder");
+        _repository.Git("switch", "--quiet", "--create", "sparse");
+        _repository.WriteFile("out/file.txt", string.Join('\n', [.. lines, "theirs"]) + "\n").WriteFile("a.txt", "theirs\n").Commit("Theirs");
+        _repository.Git("switch", "--quiet", "-");
+        _repository.WriteFile("out/file.txt", string.Join('\n', ["ours", .. lines]) + "\n").WriteFile("a.txt", "ours\n").Commit("Ours");
+        _repository.Git("sparse-checkout", "init", "--cone");
+        File.Exists(_repository.FullPath("out/file.txt")).ShouldBeFalse();
+        _repository.TryGit("merge", "sparse").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await GiveUpAsync("abort", context);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        Read("a.txt").ShouldBe("ours\n");
+    }
+
+    [Theory]
     [InlineData("rebase", "abort")]
     [InlineData("cherry-pick", "skip")]
     [InlineData("merge", "abort")]

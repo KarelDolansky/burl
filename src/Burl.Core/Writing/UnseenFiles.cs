@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Content;
+using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
@@ -61,6 +62,25 @@ internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IRead
             displaced,
             [.. changed.Where(entry => entry.IsMarked).Select(entry => entry.Path)],
             [.. changed.Where(entry => !entry.IsMarked).Select(entry => entry.Path)]);
+    }
+
+    /// <summary>Those of the files that the user marked. In a sparse checkout git itself sets the mark <c>--skip-worktree</c>.</summary>
+    public static async Task<IReadOnlyList<string>> MarkedOfAsync(WriteSession session, IReadOnlyList<string> files, CancellationToken cancellationToken)
+    {
+        if (files.Count == 0)
+        {
+            return [];
+        }
+
+        var isSparse = (await session.ReadConfigAsync(cancellationToken)).LastOrDefault(entry => entry.Key == "core.sparsecheckout") is { } setting && RepositoryConfig.IsTrue(setting.Value);
+        var marked = new List<string>();
+        foreach (var batch in PathBatches.Split(files))
+        {
+            var listed = await session.ReadAsync(["ls-files", "-v", "-s", "-z", "--", .. batch], cancellationToken);
+            marked.AddRange(ReadIndex(listed.StandardOutput.Span).Where(entry => entry.IsMarked || (entry.IsSkipped && !isSparse)).Select(entry => entry.Path));
+        }
+
+        return [.. marked.Intersect(files, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>What stands in place of a file, unless that is a file too: a stash and git's comparisons see such a one.</summary>

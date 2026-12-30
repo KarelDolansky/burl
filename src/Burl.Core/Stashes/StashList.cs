@@ -142,6 +142,10 @@ public sealed class StashNotDroppedException : Exception
     internal static StashNotDroppedException NotFound(IReadOnlyList<string> paths) => new(
         $"git applied the stash, but {FilesInTheWayException.Name(paths)} {(paths.Count == 1 ? "is" : "are")} not in the folder. The stash is still in the list. Look where git has put the changes, and delete the stash when you have them.");
 
+    /// <summary>git applied the stash and still reported a conflict, but none that it left in a file.</summary>
+    internal static StashNotDroppedException NotCertain() => new(
+        "The changes of the stash are in the working tree, but git was not sure where some files belong, because a folder was renamed. The stash is still in the list. Look at your files, and delete the stash when they are right.");
+
     /// <summary>Nobody knows whether the files are as the stash has them.</summary>
     internal static StashNotDroppedException NotCompared(Exception inner) => new(
         $"git applied the stash, but Burl could not compare it with the files. The stash is still in the list. Look at your files, and delete the stash when they are right. {ReasonOf(inner)}".TrimEnd(), inner);

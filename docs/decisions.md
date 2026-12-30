@@ -455,7 +455,7 @@ for them (`SchemaReferenceIds`).
   `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A stash
   is also refused when something stands in place of a new staged file: it has both, and cannot be applied. A merge
   that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
-  changed file (`TouchedAsync`, which also counts files that git may move: the target of a rename, and a file whose name is
+  changed file (`TouchedAsync`, which also counts files that git moves: the target of a rename, and a file whose name is
   that of a folder on the other side). `reset --hard` leaves changes
   that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
   such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
@@ -465,7 +465,10 @@ for them (`SchemaReferenceIds`).
   notice that a file has local changes: when one side renamed a folder and both moved a file out of it, git replaces the
   file with that of the other side, and what the user wrote is nowhere. The strategy `recursive` does it in newer git too, until
   2.50. So Burl looks for such files itself before a cherry-pick, revert or merge (409 `local-changes-in-the-way`), and with
-  older git also before a stash and before the rest of several commits. A rebase starts only without local changes.
+  older git also before a stash and before the rest of several commits. A rebase starts only without local changes. Which file
+  git takes for renamed depends on its version and settings, so with older git, with a stash and for changes that git does
+  not see every file counts that may be one, or may be where git puts a file of a folder that is gone on one side. Newer git
+  protects the files itself; there only the renames count that `git diff -M` finds.
 - **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
   list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
   operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
@@ -613,9 +616,12 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **The first push of a branch** shows what it sends before it does (`GET …/push/preview`, `PushPreview`). It asks no server:
   the state of the remote is that of the last fetch, and the dialog says so, or that nothing was fetched yet. The commits are
   the ones that no branch of the remote has (`rev-list <commit> --not --glob=<fetch refspecs>`), or, when the branch is there
-  already, that this one does not have. The addresses come from `git remote get-url --push --all`, the only form of `remote`
-  in the read allowlist, because a push can go to another address than a fetch (`pushurl`, `pushInsteadOf`) and to several.
-  `push.followTags` sends tags too, so the dialog names it. The answer carries the commit that was shown: when the branch is
+  already, that this one does not have. A branch that was deleted on the server counts until it is pruned here, and the dialog
+  says so. The addresses come from `git remote get-url --all`, with and without `--push`, the only forms of `remote`
+  in the read allowlist, because a push can go to another address than a fetch (`pushurl`, `pushInsteadOf`) and to several;
+  what is known then is that of the fetch address, which the dialog names. Only `refs/remotes/` counts as known, and a branch
+  that a negative refspec leaves out is not known. When git cannot list the commits, for example because of a damaged ref,
+  the dialog says that and still pushes. `push.followTags` sends tags too, so the dialog names it. The answer carries the commit that was shown: when the branch is
   at another one by then, nothing is pushed (409 `branch-moved`) and the dialog shows the new state. Without the preview
   there is no push from the dialog.
 - **Shallow clones** (`git clone --depth`). git takes the oldest commits of such a clone for ones without a parent and
@@ -812,7 +818,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
   nothing is done and the user is asked to go on without undo. The copies are of the files on the disk: an older version
   that is only staged is not among them. A file that was deleted after it was staged has no copy at all, so skip and abort
-  are refused then (409 `files-in-the-way`), like unstaging it, unless the commit being applied has the same content.
+  are refused then (409 `files-in-the-way`), like unstaging it, unless the commit being applied has the same content. That
+  goes for a file marked with `update-index` too, whose deletion git does not show, but not for one outside of a sparse
+  checkout: git itself stages merged files there without writing them.
 - **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
   nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
   `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. A commit

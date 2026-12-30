@@ -75,20 +75,20 @@ internal sealed class RenamedDirectories(string? start, IReadOnlyList<MergeStep>
 
         foreach (var step in steps)
         {
-            if (await HasAsync(session, step.From, directory, cancellationToken) && !await HasAsync(session, step.To, directory, cancellationToken))
+            if (await IsThereAsync(session, step.From, directory, cancellationToken) && !await IsThereAsync(session, step.To, directory, cancellationToken))
             {
                 return true;
             }
         }
 
-        if (candidate.Step is null || !await HasAsync(session, candidate.Step.From, directory, cancellationToken))
+        if (candidate.Step is null || !await IsThereAsync(session, candidate.Step.From, directory, cancellationToken))
         {
             return false;
         }
 
         foreach (var commit in steps.SelectMany(step => (string?[])[step.From, step.To]).Append(start))
         {
-            if (!await HasAsync(session, commit, directory, cancellationToken))
+            if (!await IsThereAsync(session, commit, directory, cancellationToken))
             {
                 return true;
             }
@@ -97,7 +97,12 @@ internal sealed class RenamedDirectories(string? start, IReadOnlyList<MergeStep>
         return false;
     }
 
-    private async Task<bool> HasAsync(WriteSession session, string? commit, string directory, CancellationToken cancellationToken)
+    /// <summary>Whether a commit has the directory. The object reader cannot be asked for a name with a line break; it does not have that.</summary>
+    internal static async Task<bool> HasAsync(WriteSession session, string commit, string directory, CancellationToken cancellationToken) =>
+        directory.AsSpan().IndexOfAny('\n', '\r') < 0
+        && (await session.Repository.Objects.GetInfoAsync($"{commit}:{directory}", cancellationToken))?.Type == "tree";
+
+    private async Task<bool> IsThereAsync(WriteSession session, string? commit, string directory, CancellationToken cancellationToken)
     {
         if (commit is null)
         {
@@ -106,8 +111,7 @@ internal sealed class RenamedDirectories(string? start, IReadOnlyList<MergeStep>
 
         if (!_known.TryGetValue((commit, directory), out var isThere))
         {
-            var found = await session.Repository.Objects.GetInfoAsync($"{commit}:{directory}", cancellationToken);
-            _known[(commit, directory)] = isThere = found?.Type == "tree";
+            _known[(commit, directory)] = isThere = await HasAsync(session, commit, directory, cancellationToken);
         }
 
         return isThere;
