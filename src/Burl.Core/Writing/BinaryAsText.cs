@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Burl.Core.Content;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.Repositories;
 
 namespace Burl.Core.Writing;
 
@@ -15,6 +16,7 @@ internal static partial class BinaryAsText
 {
     private const int BufferSize = 81920;
     private const int AtOnce = 4;
+    private const int MaxBytesAtOnce = 1024 * 1024;
 
     /// <summary>Checks the changed files that git is going to store and then to set back.</summary>
     /// <param name="session">The write.</param>
@@ -49,16 +51,28 @@ internal static partial class BinaryAsText
     }
 
     /// <summary>
-    /// Finds the files whose line feeds git has converted. The attributes do not tell: an old git writes the new files of a
-    /// stash by the attributes from before the stash. Other bytes do not tell either, because git may have merged the file.
+    /// Compares contents that git has put into the working tree with the files, for line feeds that it has converted. The
+    /// attributes do not tell: an old git writes the new files of a stash by the attributes from before the stash. Other bytes
+    /// do not tell either, because git may have merged the file.
     /// </summary>
     /// <param name="session">The write.</param>
+    /// <param name="from">The commit that the contents were changed from. git also finds a file under a new name.</param>
     /// <param name="contents">What git was to write.</param>
     /// <param name="cancellationToken">Cancels it.</param>
-    public static async Task<IReadOnlyList<string>> FindWrittenAsync(WriteSession session, IEnumerable<WrittenContent> contents, CancellationToken cancellationToken)
+    public static async Task<WrittenComparison> CompareAsync(
+        WriteSession session, string from, IReadOnlyList<WrittenContent> contents, CancellationToken cancellationToken)
     {
+        var files = contents.Where(content => !content.IsLink).ToList();
+        var absent = files.Where(content => !IsThere(content.Path)).Select(content => content.Path).ToList();
+        if (absent.Count > 0)
+        {
+            var renamed = await TreeChanges.RenamesToIndexAsync(session, from, cancellationToken);
+            files = [.. files.Select(content => content with { Path = IsThere(content.Path) ? content.Path : renamed.GetValueOrDefault(content.Path, content.Path) })];
+            absent = [.. files.Where(content => !IsThere(content.Path)).Select(content => content.Path)];
+        }
+
         var changed = new ConcurrentBag<string>();
-        await Parallel.ForEachAsync(contents.Where(content => !content.IsLink), Limit(cancellationToken), async (content, token) =>
+        await Parallel.ForEachAsync(files, Limit(cancellationToken), async (content, token) =>
         {
             if (await LineFeedsOfBinaryAsync(session, content.Path, token) is not LineFeeds.None and var written
                 && await FileObjectId.OfAsync(LocationOf(session, content.Path), content.ObjectId.Length, token) != content.ObjectId
@@ -68,70 +82,79 @@ internal static partial class BinaryAsText
                 changed.Add(content.Path);
             }
         });
-        return await SelectAsync(session, [.. changed], (_, attributes) => !session.LineEndings.IsChangedBefore(attributes), commit: null, cancellationToken);
+        var attributes = await GitAttributes.ReadAsync(session, changed, commit: null, cancellationToken);
+        var converted = attributes.Where(file => !session.LineEndings.IsChangedBefore(file.Value)).ToList();
+        return new WrittenComparison(
+            Sorted(converted.Select(file => file.Key)),
+            Sorted(converted.Where(file => !session.LineEndings.StoresNoCarriageReturns(file.Value)).Select(file => file.Key)),
+            Sorted(absent));
+
+        bool IsThere(string path) => FileType.Of(LocationOf(session, path)) is not (FileKind.Missing or FileKind.Directory);
     }
 
     /// <summary>
-    /// Checks changes that a merge or rebase puts aside itself, against the attributes that may count when it brings them back:
-    /// the settings and the attributes can be others than when they were put aside.
+    /// Checks changes that a merge or rebase has put aside, before it brings them back: the settings and the attributes can be
+    /// others than when it put them aside.
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="changes">The contents that git has put aside.</param>
-    /// <param name="commits">The commits whose attributes may count; null for those of the working tree.</param>
+    /// <param name="returning">How they come back.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="BinaryAsTextException">git would bring some of them back with other bytes.</exception>
     public static Task EnsureNoneComesBackAsync(
-        WriteSession session, IReadOnlyList<WrittenContent> changes, IReadOnlyList<string?> commits, CancellationToken cancellationToken)
+        WriteSession session, IReadOnlyList<WrittenContent> changes, ReturningChanges returning, CancellationToken cancellationToken)
     {
         var contents = changes.Where(content => !content.IsLink).ToDictionary(content => content.Path, content => content.ObjectId, StringComparer.Ordinal);
         return EnsureNoneComesBackAsync(
             session,
             contents.Keys,
+            returning,
+            session.LineEndings.AddsCarriageReturns,
             async (file, token) => await ScanAsync(session, contents[file], token) is { IsBinary: true } content ? content.LineFeeds : LineFeeds.None,
-            session.LineEndings.ChangeWritten,
-            commits,
             cancellationToken);
     }
 
     /// <summary>The same for changes that git is going to put aside.</summary>
     /// <param name="session">The write.</param>
     /// <param name="files">Changed and deleted files.</param>
-    /// <param name="commit">The commit whose attributes count when they come back.</param>
+    /// <param name="returning">How they come back.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="BinaryAsTextException">git would bring some of them back with other bytes.</exception>
-    public static Task EnsureNoneComesBackAsync(WriteSession session, IEnumerable<string> files, string commit, CancellationToken cancellationToken) =>
+    public static Task EnsureNoneComesBackAsync(
+        WriteSession session, IReadOnlyList<string> files, ReturningChanges returning, CancellationToken cancellationToken) =>
         EnsureNoneComesBackAsync(
             session,
             files,
+            returning,
+            attributes => !session.LineEndings.IsChangedBefore(attributes) && session.LineEndings.AddsCarriageReturns(attributes),
             (file, token) => LineFeedsOfBinaryAsync(session, file, token),
-            (found, attributes) => !session.LineEndings.IsChangedBefore(attributes) && session.LineEndings.ChangeWritten(found, attributes),
-            [commit],
             cancellationToken);
 
+    /// <summary>Reads only the files that git would convert, because the contents can be large.</summary>
     private static async Task EnsureNoneComesBackAsync(
         WriteSession session,
-        IEnumerable<string> files,
+        IReadOnlyCollection<string> files,
+        ReturningChanges returning,
+        Func<IReadOnlyDictionary<string, string>, bool> isConverted,
         Func<string, CancellationToken, Task<LineFeeds>> lineFeedsOfBinary,
-        Func<LineFeeds, IReadOnlyDictionary<string, string>, bool> change,
-        IReadOnlyList<string?> commits,
         CancellationToken cancellationToken)
     {
-        var binaries = new ConcurrentDictionary<string, LineFeeds>(StringComparer.Ordinal);
-        await Parallel.ForEachAsync(files, Limit(cancellationToken), async (file, token) =>
+        var attributes = await GitAttributes.ReadAsync(session, files.Select(returning.NameOf), returning.Commit, cancellationToken);
+        var damaged = new ConcurrentBag<string>();
+        await Parallel.ForEachAsync(files.Where(file => attributes.TryGetValue(returning.NameOf(file), out var found) && isConverted(found)), Limit(cancellationToken), async (file, token) =>
         {
-            if (await lineFeedsOfBinary(file, token) is not LineFeeds.None and var found)
+            if ((await lineFeedsOfBinary(file, token)).HasFlag(LineFeeds.Alone))
             {
-                binaries[file] = found;
+                damaged.Add(file);
             }
         });
-        foreach (var commit in commits)
+        if (!damaged.IsEmpty)
         {
-            if (await SelectAsync(session, [.. binaries.Keys], (file, attributes) => change(binaries[file], attributes), commit, cancellationToken) is { Count: > 0 } damaged)
-            {
-                throw BinaryAsTextException.NotBroughtBack(damaged);
-            }
+            throw BinaryAsTextException.NotBroughtBack(Sorted(damaged), session.Repository);
         }
     }
+
+    private static IReadOnlyList<string> Sorted(IEnumerable<string> paths) => [.. paths.Order(StringComparer.Ordinal)];
 
     private static ParallelOptions Limit(CancellationToken cancellationToken) => new() { MaxDegreeOfParallelism = AtOnce, CancellationToken = cancellationToken };
 
@@ -142,7 +165,7 @@ internal static partial class BinaryAsText
         WriteSession session, string[] files, Func<string, IReadOnlyDictionary<string, string>, bool> isSelected, string? commit, CancellationToken cancellationToken)
     {
         var attributes = await GitAttributes.ReadAsync(session, files, commit, cancellationToken);
-        return [.. attributes.Where(file => isSelected(file.Key, file.Value)).Select(file => file.Key).Order(StringComparer.Ordinal)];
+        return Sorted(attributes.Where(file => isSelected(file.Key, file.Value)).Select(file => file.Key));
     }
 
     /// <summary>The files that git warns of when it stores them (stable in the C locale), texts included.</summary>
@@ -188,16 +211,18 @@ internal static partial class BinaryAsText
     {
         var content = new ContentScan();
         var repository = session.Repository;
-        try
+        if (await repository.Objects.GetInfoAsync(blob, cancellationToken) is not { } info)
         {
-            if (await repository.Objects.ReadAsync(blob, cancellationToken) is { } found)
-            {
-                content.Add(found.Content.Span);
-            }
+            return content;
         }
-        catch (GitObjectTooLargeException)
+
+        if (info.Size > MaxBytesAtOnce)
         {
             await repository.Runner.RunStreamingAsync(repository.Request("cat-file", "blob", blob), (output, token) => ScanAsync(content, output, token), cancellationToken);
+        }
+        else if (await repository.Objects.ReadAsync(blob, cancellationToken) is { } found)
+        {
+            content.Add(found.Content.Span);
         }
 
         return content;
@@ -266,6 +291,12 @@ internal static partial class BinaryAsText
     }
 }
 
+/// <summary>What became of contents that git has put into the working tree.</summary>
+/// <param name="Converted">The files with other line endings than the contents.</param>
+/// <param name="ConvertedBefore">Those of them that git does not convert any more. When it has not written them now, it takes them for unchanged all the same.</param>
+/// <param name="Absent">The files that are not there, under a new name either.</param>
+internal sealed record WrittenComparison(IReadOnlyList<string> Converted, IReadOnlyList<string> ConvertedBefore, IReadOnlyList<string> Absent);
+
 /// <summary>What git did to binary files that <c>.gitattributes</c> calls text.</summary>
 public enum BinaryDamage
 {
@@ -298,8 +329,8 @@ public sealed class BinaryAsTextException : Exception
         paths,
         BinaryDamage.Prevented);
 
-    internal static BinaryAsTextException NotBroughtBack(IReadOnlyList<string> paths) => new(
-        $"Nothing was done: git would damage {FilesInTheWayException.Name(paths)} when it brings back the changes that it puts aside. {Cause(paths)} Add {Line(paths)} to {OwnAttributes}, then try again.",
+    internal static BinaryAsTextException NotBroughtBack(IReadOnlyList<string> paths, RepositoryContext repository) => new(
+        $"Nothing was done: git would damage {FilesInTheWayException.Name(paths)} when it brings back the changes that it puts aside. {Cause(paths)} Add {Line(paths)} at the end of {OwnAttributesOf(repository)}, then try again.",
         paths,
         BinaryDamage.Prevented);
 
@@ -311,13 +342,14 @@ public sealed class BinaryAsTextException : Exception
     /// <param name="paths">The damaged files.</param>
     /// <param name="commit">The commit that has them as they were.</param>
     /// <param name="place">Where the commit is.</param>
+    /// <param name="repository">The repository.</param>
     /// <param name="inner">Why git stopped; null when it did not.</param>
-    internal static BinaryAsTextException BroughtBack(IReadOnlyList<string> paths, string commit, StashPlace place, Exception? inner) => new(
+    internal static BinaryAsTextException BroughtBack(IReadOnlyList<string> paths, string commit, StashPlace place, RepositoryContext repository, Exception? inner) => new(
         $"git brought back the changes that it had put aside, but damaged {FilesInTheWayException.Name(paths)}. {Cause(paths)} "
         + (place == StashPlace.List
             ? "The newest stash, 'autostash', has the changes as they were."
             : $"The commit {commit} has the changes as they were, but it is not in the list of stashes. Run 'git stash store {commit}'.")
-        + $" Add {Line(paths)} to {OwnAttributes}, discard the changes in the folder and apply the stash.",
+        + $" Add {Line(paths)} at the end of {OwnAttributesOf(repository)}, discard the changes in the folder and apply the stash.",
         paths,
         BinaryDamage.BroughtBack,
         inner);
@@ -326,8 +358,14 @@ public sealed class BinaryAsTextException : Exception
         ? "It is a binary file, but .gitattributes calls it text, so git converts line endings in it."
         : "They are binary files, but .gitattributes calls them text, so git converts line endings in them.";
 
-    /// <summary>Counts more than every <c>.gitattributes</c>, whatever git checks out.</summary>
-    private const string OwnAttributes = ".git/info/attributes";
+    /// <summary>
+    /// The file that counts more than every <c>.gitattributes</c>, whatever git checks out. In a linked worktree and in a
+    /// submodule <c>.git</c> is not the directory that has it.
+    /// </summary>
+    private static string OwnAttributesOf(RepositoryContext repository) =>
+        repository.CommonDirectory == Path.Combine(repository.WorkingTree!, ".git")
+            ? ".git/info/attributes"
+            : Path.Combine(repository.CommonDirectory, "info", "attributes");
 
     /// <summary>What <c>.gitattributes</c> needs.</summary>
     internal static string Line(IReadOnlyList<string> paths) => $"a line such as '{PatternOf(paths[0])} -text'";

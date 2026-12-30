@@ -196,7 +196,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         }
         catch (Exception exception) when (session.PutAside is not null)
         {
-            throw session.PutAside.ToException(StoppedIn(exception) ?? exception);
+            throw session.PutAside.ToException(repository, StoppedIn(exception) ?? exception);
         }
         catch (Exception exception) when (StoppedIn(exception) is { } stopped)
         {
@@ -217,7 +217,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         if (session.PutAside is { } changes)
         {
-            throw changes.ToException(inner: null);
+            throw changes.ToException(repository, inner: null);
         }
 
         return session.NotWritten is { } output ? throw FilesNotWrittenException.Of(output, failure: null) : result;

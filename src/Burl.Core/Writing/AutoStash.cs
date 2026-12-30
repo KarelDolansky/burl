@@ -167,7 +167,7 @@ internal sealed partial class AutoStash
     /// damage before the write, but not all attributes are known then: those of the last commit may come from a merge.
     /// </summary>
     /// <param name="result">What the command said.</param>
-    /// <returns><see langword="null"/> when nothing came back, or all of it as it was. Otherwise the changes are in a stash too.</returns>
+    /// <returns><see langword="null"/> when nothing came back, or all of it as it was. Otherwise, also when that is not certain, the changes are in a stash too.</returns>
     public async Task<ChangesPutAside?> FindDamagedAsync(GitResult result)
     {
         if (!Applied().IsMatch(result.StandardError))
@@ -176,15 +176,29 @@ internal sealed partial class AutoStash
         }
 
         var named = Created().Match(Encoding.UTF8.GetString(result.StandardOutput.Span)) is { Success: true } created ? created.Groups["commit"].Value : _stashOfRebase ?? _stash;
-        if (named is null || await _session.ResolveAsync(named + "^{commit}", CancellationToken.None) is not { } stash)
+        if (named is null)
         {
             return null;
         }
 
-        var changes = await TreeChanges.BetweenAsync(_session, stash + "^1", stash, CancellationToken.None);
-        return await BinaryAsText.FindWrittenAsync(_session, changes.Contents, CancellationToken.None) is { Count: > 0 } damaged
-            ? await AddToListAsync(_session, stash) with { Damaged = damaged }
-            : null;
+        var stash = named;
+        try
+        {
+            stash = await _session.ResolveAsync(named + "^{commit}", CancellationToken.None) ?? named;
+            var changes = await TreeChanges.BetweenAsync(_session, stash + "^1", stash, CancellationToken.None);
+            var compared = await BinaryAsText.CompareAsync(_session, stash + "^1", changes.Contents, CancellationToken.None);
+            return compared switch
+            {
+                { Converted.Count: > 0 } => await AddToListAsync(_session, stash) with { Damaged = compared.Converted },
+                { Absent.Count: > 0 } => await AddToListAsync(_session, stash) with { Unknown = $"{FilesInTheWayException.Name(compared.Absent)} {(compared.Absent.Count == 1 ? "is" : "are")} not in the folder" },
+                _ => null,
+            };
+        }
+        catch (Exception exception) when (IsFailureOfGit(exception) || exception is IOException or UnauthorizedAccessException)
+        {
+            // The write is done, so this must not look like its failure.
+            return await AddToListAsync(_session, stash) with { Unknown = exception.Message };
+        }
     }
 
     /// <summary>
@@ -290,7 +304,13 @@ internal sealed record ChangesPutAside(string Commit, StashPlace Place)
     /// <summary>The binary files that git brought back with other bytes; empty when it brought back nothing.</summary>
     public IReadOnlyList<string> Damaged { get; init; } = [];
 
+    /// <summary>Why Burl cannot tell whether git brought all of them back as they were; null when it can.</summary>
+    public string? Unknown { get; init; }
+
+    /// <param name="repository">The repository.</param>
     /// <param name="inner">Why git stopped; null when it did not.</param>
-    public Exception ToException(Exception? inner) =>
-        Damaged.Count > 0 ? BinaryAsTextException.BroughtBack(Damaged, Commit, Place, inner) : new ChangesPutAsideException(Commit, Place, inner);
+    public Exception ToException(RepositoryContext repository, Exception? inner) =>
+        Damaged.Count > 0 ? BinaryAsTextException.BroughtBack(Damaged, Commit, Place, repository, inner)
+        : Unknown is not null ? ChangesPutAsideException.NotCompared(Commit, Place, Unknown, inner)
+        : new ChangesPutAsideException(Commit, Place, inner);
 }

@@ -96,9 +96,16 @@ internal sealed record TreeChanges(
     }
 
     /// <summary>The new names, by the old ones, of files that were renamed from a commit to the index.</summary>
-    public static async Task<IReadOnlyDictionary<string, string>> RenamesToIndexAsync(WriteSession session, string from, CancellationToken cancellationToken)
+    public static Task<IReadOnlyDictionary<string, string>> RenamesToIndexAsync(WriteSession session, string from, CancellationToken cancellationToken) =>
+        RenamesAsync(session, ["--cached", from], cancellationToken);
+
+    /// <summary>The new names, by the old ones, of files that were renamed from one commit to another.</summary>
+    public static Task<IReadOnlyDictionary<string, string>> RenamesAsync(WriteSession session, string from, string to, CancellationToken cancellationToken) =>
+        RenamesAsync(session, [from, to], cancellationToken);
+
+    private static async Task<IReadOnlyDictionary<string, string>> RenamesAsync(WriteSession session, IReadOnlyList<string> sides, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(["diff", "--cached", "--name-status", "-z", "-M", "--diff-filter=R", from, "--"], cancellationToken);
+        var result = await session.ReadAsync(["diff", "--name-status", "-z", "-M", "--diff-filter=R", .. sides, "--"], cancellationToken);
         var fields = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
         return fields.Chunk(3).ToDictionary(rename => rename[1], rename => rename[2], StringComparer.Ordinal);
     }

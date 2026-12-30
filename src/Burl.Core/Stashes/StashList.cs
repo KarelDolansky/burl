@@ -95,6 +95,11 @@ public sealed class StashNotDroppedException : Exception
     {
     }
 
+    private StashNotDroppedException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+
     /// <summary>Its changes are in the working tree already.</summary>
     public StashNotDroppedException(Exception inner)
         : base($"The changes of the stash are in the working tree, but the stash could not be deleted and is still in the list. {ReasonOf(inner)}".TrimEnd(), inner)
@@ -104,6 +109,21 @@ public sealed class StashNotDroppedException : Exception
     /// <summary>Its changes are in the working tree, but it was applied without its staged versions.</summary>
     public static StashNotDroppedException HasStaged(IReadOnlyList<string> paths) =>
         new($"The changes of the stash are in the working tree. The stash is still in the list, because only it has the staged {(paths.Count == 1 ? "version" : "versions")} of {FilesInTheWayException.Name(paths)}. Delete it when you do not need {(paths.Count == 1 ? "that" : "those")}.");
+
+    /// <summary>git takes files for unchanged that have other bytes than the stash, so it did not write them.</summary>
+    internal static StashNotDroppedException NotWritten(IReadOnlyList<string> paths) => new(
+        $"The changes of the stash are in the working tree, but {FilesInTheWayException.Name(paths)} {(paths.Count == 1 ? "has" : "have")} other line endings in the folder, and git does not see that. The stash is still in the list. "
+        + (paths.Count == 1
+            ? "Delete the file in the folder and discard its deletion: git writes it again then."
+            : "Delete the files in the folder and discard their deletion: git writes them again then."));
+
+    /// <summary>git applied the stash, but not all of its files are there.</summary>
+    internal static StashNotDroppedException NotFound(IReadOnlyList<string> paths) => new(
+        $"git applied the stash, but {FilesInTheWayException.Name(paths)} {(paths.Count == 1 ? "is" : "are")} not in the folder. The stash is still in the list. Look where git has put the changes, and delete the stash when you have them.");
+
+    /// <summary>Nobody knows whether the files are as the stash has them.</summary>
+    internal static StashNotDroppedException NotCompared(Exception inner) => new(
+        $"git applied the stash, but Burl could not compare it with the files. The stash is still in the list. Look at your files, and delete the stash when they are right. {ReasonOf(inner)}".TrimEnd(), inner);
 
     private static string ReasonOf(Exception exception) =>
         exception is GitCommandFailedException failed ? failed.StandardError.Trim() : exception.Message;

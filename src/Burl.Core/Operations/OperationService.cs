@@ -247,6 +247,7 @@ public static partial class OperationService
     private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
+        IReadOnlyList<MergeStep> steps = [];
         if (operation != OperationInProgress.Rebase)
         {
             var rest = await SequencerTodo.ReadRestAsync(repository.Files, repository.GitDirectory, cancellationToken);
@@ -255,12 +256,12 @@ public static partial class OperationService
         else if (await OperationDetails.ReadAsync(repository, cancellationToken) is { Onto: { } onto }
             && await OperationDetails.StartAsync(repository, operation, cancellationToken) is { } tip)
         {
-            await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
+            steps = await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
         }
 
         if (await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
-            await FilesInTheWay.EnsureNoneForAutoStashAsync(session, stash, cancellationToken);
+            await FilesInTheWay.EnsureNoneForAutoStashAsync(session, stash, steps, cancellationToken);
         }
     }
 

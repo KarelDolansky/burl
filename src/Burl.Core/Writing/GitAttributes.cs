@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Repositories;
 
 namespace Burl.Core.Writing;
 
@@ -80,6 +81,10 @@ internal static class GitAttributes
 
     /// <summary>Whether a path is a <c>.gitattributes</c>.</summary>
     public static bool IsFile(string path) => path == FileName || path.EndsWith('/' + FileName, StringComparison.Ordinal);
+
+    /// <summary>The paths where a <c>.gitattributes</c> counts for a file.</summary>
+    public static IEnumerable<string> CountingFor(string file) =>
+        RepositoryPath.DirectoriesOf(file).Select(directory => $"{directory}/{FileName}").Prepend(FileName);
 
     /// <summary>Whether a <c>.gitattributes</c> counts for a file: it is in the folder of the file, or above.</summary>
     public static bool Counts(string attributes, string file) => file.StartsWith(attributes[..^FileName.Length], StringComparison.Ordinal);

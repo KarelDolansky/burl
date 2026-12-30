@@ -10,7 +10,8 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 
 ### Bug fixes
 
-- **stash:** Never bring changes that a merge, rebase or pull put aside (`autoStash`) back with other line endings in binary files that `.gitattributes` calls text
+- **stash:** Refuse a merge, rebase or pull that would bring binary files in changes that git puts aside (`autoStash`) back with other line endings, and keep the changes in a stash when it happens all the same
+- **stash:** Notice also a renamed file that git damages when it applies a stash, and keep a stash that git did not write completely
 - **updates:** End a check for updates that gets no answer after 30 seconds
 - **updates:** Restart to update also while Burl looks for a newer version, instead of refusing it after edits were discarded
 - **files:** Keep a file in place at any moment while it is saved on Windows, so no other program finds it missing

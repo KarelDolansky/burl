@@ -39,6 +39,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// </summary>
     public bool ForceIfIncludesWithoutReflog => Version >= new GitVersion(2, 98, 0);
 
+    /// <summary><c>attr.tree</c>: <c>check-attr</c> can answer by the <c>.gitattributes</c> of a commit; older git ignores it and answers by those of the working tree (2.43).</summary>
+    public bool ReadsAttributesOfCommits => Version >= new GitVersion(2, 43, 0);
+
     /// <summary><c>GIT_NO_LAZY_FETCH</c> is honoured: reading a missing object of a partial clone fails instead of fetching (2.44).</summary>
     public bool NoLazyFetch => Version >= new GitVersion(2, 44, 0);
 }
