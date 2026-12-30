@@ -7,6 +7,8 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 ### Features
 
 - **tabs:** Move tabs and groups by dragging them, also into a group and out of it, or with `Ctrl+Shift+PageUp` and `Ctrl+Shift+PageDown`; the order stays after a restart
+- **settings:** Search all settings in one field, also the keyboard shortcuts by their keys, and go on to the settings of git with the same search
+- **settings:** Put the cursor in the search field when the settings open
 
 ### Bug fixes
 

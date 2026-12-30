@@ -7,7 +7,8 @@ import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon } from '../ui/icons';
 import { settingsButtonClass } from './fields';
-import { assignChord, matchesSearch, maxCombinations, removeChord } from './shortcutEdits';
+import { useSettingsSearch } from './settingsSearch';
+import { assignChord, maxCombinations, removeChord, searchTexts } from './shortcutEdits';
 
 interface Conflict {
   id: CommandId;
@@ -23,22 +24,24 @@ function categories(definitions: readonly CommandDefinition[]): [string, Command
   return [...grouped];
 }
 
+const title = 'Keyboard shortcuts';
+
 /**
- * Settings → Keyboard shortcuts: every command with its combinations, searchable. A new combination is recorded from
- * the next key press; one that another command has needs confirmation and moves to this command. Only the changes
- * to the defaults are saved.
+ * Settings → Keyboard shortcuts: every command that the search finds, with its combinations. A new combination is
+ * recorded from the next key press; one that another command has needs confirmation and moves to this command. Only
+ * the changes to the defaults are saved.
  */
 export function ShortcutSettings() {
   const keymap = useKeymap();
   const { overrides, loaded, save, error } = useShortcutOverrides();
-  const [search, setSearch] = useState('');
+  const isFound = useSettingsSearch();
   const [recording, setRecording] = useState<CommandId | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const titleOf = (id: CommandId) => keymap.definition(id)?.title ?? id;
-  const shown = categories(commands.filter((command) => matchesSearch(keymap, command.id, search)));
+  const shown = categories(commands.filter(({ id }) => isFound(title, ...searchTexts(keymap, id))));
 
-  if (!loaded) {
+  if (!loaded || shown.length === 0) {
     return null;
   }
 
@@ -65,7 +68,7 @@ export function ShortcutSettings() {
     <section aria-labelledby="shortcuts-heading" className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <h2 id="shortcuts-heading" className="flex-1 text-base font-semibold">
-          Keyboard shortcuts
+          {title}
         </h2>
         {confirmReset ? (
           <span className="flex items-center gap-2 text-small">
@@ -103,16 +106,6 @@ export function ShortcutSettings() {
           </button>
         )}
       </div>
-      <input
-        type="search"
-        aria-label="Search shortcuts"
-        placeholder="Search by command or key"
-        className="h-7 rounded-ui border border-border bg-bg px-2"
-        value={search}
-        onChange={(event) => {
-          setSearch(event.target.value);
-        }}
-      />
       <p className="text-small text-muted">
         When Burl runs in a web browser (<code className="font-mono">--browser</code>), the browser may keep
         some shortcuts for itself, such as Ctrl+Tab, Ctrl+W and Ctrl+Shift+T.
@@ -258,7 +251,6 @@ export function ShortcutSettings() {
           </tbody>
         ))}
       </table>
-      {shown.length === 0 && <p className="text-muted">No command matches “{search}”.</p>}
     </section>
   );
 }

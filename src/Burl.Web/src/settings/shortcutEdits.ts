@@ -29,14 +29,8 @@ export function removeChord(keymap: Keymap, id: CommandId, chord: Chord): Shortc
   );
 }
 
-/** Whether the command's title, category, id or one of its combinations contains the search text. */
-export function matchesSearch(keymap: Keymap, id: CommandId, search: string): boolean {
-  const needle = search.trim().toLowerCase();
+/** What the search finds a command by: its title, category, id and combinations. */
+export function searchTexts(keymap: Keymap, id: CommandId): string[] {
   const definition = keymap.definition(id);
-  return (
-    needle === '' ||
-    [definition?.title ?? '', definition?.category ?? '', id, ...keymap.keys(id)].some((text) =>
-      text.toLowerCase().includes(needle),
-    )
-  );
+  return [definition?.title ?? '', definition?.category ?? '', id, ...keymap.keys(id)];
 }

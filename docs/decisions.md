@@ -1148,6 +1148,11 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
   update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
   position are restored without a setting (except on Wayland, see below); favourite branches are marked in the
   branch tree.
+- **One search for all settings.** The field above the settings has the focus when the page opens and with every `Ctrl+,`. A
+  setting is found when all words are in its section, label, hint, choices or in the other words that are kept for it
+  (`settingItems.tsx`), a shortcut also by its combination. A section that is hidden keeps what is not saved in it.
+  Settings of git are found by their texts, not by their values: the page names them and takes the search along to `/git-settings`,
+  which has the same search (`ui/searcher.ts`), so that the settings page starts no git.
 - **Code font.** `CodeFont` is a CSS font family put before the built-in monospace fonts (empty: only those),
   `CodeFontSize` 8–32 px. Every code editor follows them at once; the line height is 1.52 × the size, and code that
   lines up with editor lines (the annotate gutter) reads it from the editor.

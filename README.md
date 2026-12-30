@@ -71,7 +71,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   in Settings (`Ctrl+,`).
 - **Settings:** theme (light, dark in Graphite or Slate, or the system's), high contrast, accent colour, density and font
   size of the UI, code font and size, diff viewer defaults,
-  annotate columns, the external editor with a test, recent repositories, update checks. The window comes back to its
+  annotate columns, the external editor with a test, recent repositories, update checks. One search finds all of them,
+  the shortcuts and the settings of git. The window comes back to its
   monitor, size and position; on Wayland turn on **Remember the monitor** for that.
 - **Git settings:** name and e-mail, signing, pull and push, conflicts, line endings and protection against power failures,
   for all your repositories or for one, with the file that each value comes from. Everything else in your git config is

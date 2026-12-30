@@ -9,6 +9,7 @@ import { useCommand } from './useCommand';
 export function GlobalCommands() {
   const navigate = useNavigate();
   const active = useMatch('/repo/:repoId/*')?.params.repoId ?? null;
+  const isInSettings = useMatch('/settings') !== null;
   const queryClient = useQueryClient();
   const { check } = useCheckForUpdates();
   useCommand('navigation.back', () => {
@@ -30,7 +31,7 @@ export function GlobalCommands() {
     void navigate('/', { state: startState({ kind: 'create' }) });
   });
   useCommand('app.settings', () => {
-    void navigate('/settings');
+    void navigate('/settings', { replace: isInSettings });
   });
   useCommand('app.gitSettings', () => {
     void navigate(gitSettingsPath(active));

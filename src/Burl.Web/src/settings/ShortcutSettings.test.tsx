@@ -6,18 +6,22 @@ import type { ShortcutOverrides } from '../keyboard/keymap';
 import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
 import { json, mockApi } from '../test/mockApi';
 import { defaultPreferences } from '../test/preferences';
+import { searcher } from '../ui/searcher';
+import { SettingsSearchContext } from './settingsSearch';
 import { ShortcutSettings } from './ShortcutSettings';
 
-function Harness() {
+function Harness({ search }: { search: string }) {
   const { overrides } = useShortcutOverrides();
   return (
     <KeyboardProvider overrides={overrides}>
-      <ShortcutSettings />
+      <SettingsSearchContext value={searcher(search)}>
+        <ShortcutSettings />
+      </SettingsSearchContext>
     </KeyboardProvider>
   );
 }
 
-function setup(initial: ShortcutOverrides = {}) {
+function setup(initial: ShortcutOverrides = {}, search = '') {
   let stored: ShortcutOverrides = initial;
   const saved: ShortcutOverrides[] = [];
   mockApi({
@@ -35,7 +39,7 @@ function setup(initial: ShortcutOverrides = {}) {
   });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Harness />
+      <Harness search={search} />
     </QueryClientProvider>,
   );
   return saved;
@@ -56,18 +60,20 @@ describe('ShortcutSettings', () => {
     vi.unstubAllGlobals();
   });
 
-  it('lists the commands by category and filters them', async () => {
+  it('lists the commands by category', async () => {
     setup();
 
     expect(await screen.findByRole('columnheader', { name: 'Tabs' })).toBeDefined();
     expect(within(row('Next tab')).getByText('Ctrl+Tab')).toBeDefined();
     expect(within(row('Next tab')).getByText('Ctrl+PageDown')).toBeDefined();
+  });
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search shortcuts' }), {
-      target: { value: 'ctrl+w' },
-    });
+  it('lists only the commands that the search finds, by a combination too', async () => {
+    setup({}, 'ctrl+w');
 
-    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual(['Close tab']);
+    expect((await screen.findAllByRole('rowheader')).map((header) => header.textContent)).toEqual([
+      'Close tab',
+    ]);
   });
 
   it('records a new combination and saves only the change', async () => {

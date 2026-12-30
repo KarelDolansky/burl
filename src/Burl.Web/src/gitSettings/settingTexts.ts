@@ -127,6 +127,13 @@ export const settingGroups: readonly { title: string; settings: readonly Editabl
   { title: 'Files', settings: ['CoreAutoCrlf', 'CoreFsync', 'CoreLongPaths'] },
 ];
 
+/** What the search finds a setting by, apart from its key and value: its group, label, hint and what the values mean. */
+export function searchTexts(name: EditableSettingName): string[] {
+  const { label, hint = '', choices = yesOrNo } = settingTexts[name];
+  const group = settingGroups.find(({ settings }) => settings.includes(name))?.title ?? '';
+  return [group, label, hint, ...(choices === yesOrNo ? [] : Object.values(choices))];
+}
+
 export const originTexts: Record<SettingOrigin, string> = {
   Default: 'default of git',
   System: 'System',
