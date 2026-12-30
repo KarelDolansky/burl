@@ -73,7 +73,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")
-            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
+            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
 
         repo.MapPost("/revert", RevertAsync)
             .WithName("Revert")
@@ -81,11 +81,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/operation/continue", ContinueAsync)
             .WithName("ContinueOperation")
-            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 binary-as-text like merge, before the write when git would damage the changes that it has put aside; 409 changes-put-aside like merge. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success.");
+            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 binary-as-text like merge, before the write when git would damage the changes that it has put aside; 409 changes-put-aside like merge. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success.");
 
         repo.MapPost("/operation/skip", SkipAsync)
             .WithName("SkipCommit")
-            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on, operation-damaged, binary-as-text and changes-put-aside like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge.");
+            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on, operation-damaged, binary-as-text and changes-put-aside like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way and operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")

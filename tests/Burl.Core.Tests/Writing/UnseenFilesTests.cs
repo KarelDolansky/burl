@@ -192,7 +192,8 @@ public sealed class UnseenFilesTests : IDisposable
         var stash = _repository.Git("rev-parse", "stash@{0}");
         if (InstalledGit.Version < new GitVersion(2, 35, 0))
         {
-            await Should.ThrowAsync<GitRefusedException>(() => StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: false, Token));
+            (await Should.ThrowAsync<Exception>(() => StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: false, Token)))
+                .ShouldBeOfType(context.Capabilities.StashWritesUntrackedLast ? typeof(GitRefusedException) : typeof(StashFilesInTheWayException));
             _repository.Git("show", "stash@{0}^3:" + mine).ShouldBe(Mine.TrimEnd());
             return;
         }
@@ -425,6 +426,70 @@ public sealed class UnseenFilesTests : IDisposable
         await Should.ThrowAsync<MarkedFilesChangedException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
 
         Read("renamed.txt").ShouldBe(Mine);
+    }
+
+    /// <summary>
+    /// git moves the file away because the other side has a folder of its name. When it cannot, it gives up the merge with a
+    /// hard reset, which also drops the changes of other files that it does not see.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task MergeAsync_KeepsChangesOfANewFileInPlaceOfAFolder(bool deletes, bool isSeen)
+    {
+        _repository.Git("switch", "--quiet", "--create", "side", "main");
+        _repository.WriteFile("new/deep/a.txt", "side\n");
+        if (deletes)
+        {
+            _repository.DeleteFile("topic.txt");
+        }
+
+        _repository.Commit("Folder");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("new", "file\n").Commit("File");
+        _repository.Git("update-index", "--assume-unchanged", isSeen ? "settings.txt" : "new");
+        _repository.WriteFile("new", Mine).WriteFile(isSeen ? "settings.txt" : "new", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        Task MergeAsync() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token);
+        (isSeen
+            ? (await Should.ThrowAsync<LocalChangesInTheWayException>(MergeAsync)).Paths
+            : (await Should.ThrowAsync<MarkedFilesChangedException>(MergeAsync)).Paths).ShouldBe(["new"]);
+
+        Read("new").ShouldBe(Mine);
+        Read(isSeen ? "settings.txt" : "new").ShouldBe(Mine);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MergeAsync_ComparesTheNameOfAFolderLikeGit(bool ignoresCase)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() && !ignoresCase, "The file system takes the names for the same.");
+        _repository.Git("config", "core.ignoreCase", ignoresCase ? "true" : "false");
+        _repository.Git("switch", "--quiet", "--create", "side", "main");
+        _repository.WriteFile("new/a.txt", "side\n").Commit("Folder");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("New", "file\n").Commit("File");
+        _repository.Git("update-index", "--assume-unchanged", "New");
+        _repository.WriteFile("New", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        Task MergeAsync() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token);
+        if (ignoresCase)
+        {
+            await Should.ThrowAsync<MarkedFilesChangedException>(MergeAsync);
+        }
+        else
+        {
+            await MergeAsync();
+        }
+
+        Read("New").ShouldBe(Mine);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
     }
 
     [Fact]

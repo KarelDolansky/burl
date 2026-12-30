@@ -140,7 +140,7 @@ internal static class FilesInTheWay
 
         var unseen = await UnseenFiles.ReadAsync(session, withHead: true, cancellationToken);
         ThrowIfAny([.. unseen.Displaced.Select(file => file.Obstacle)]);
-        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || stashes, cancellationToken);
+        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: stashes || (settings.HasOwnOptions && (isAhead || !settings.IsOlder)), cancellationToken);
         session.MergeMayLoseChanges = hasChanges && !stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
         if (!settings.HasOwnOptions && !stashes)
         {
@@ -193,17 +193,18 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="paths">The files or directories.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <exception cref="FilesInTheWayException">There are such files.</exception>
+    /// <exception cref="FilesInTheWayException">There are such files, also those whose deletion git does not show.</exception>
     public static async Task EnsureNoneIsOnlyStagedAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         var selected = paths.ToHashSet(StringComparer.Ordinal);
 
         // git takes a staged file out of the index too when a file of HEAD comes back below it.
         var directories = paths.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
-        await EnsureNoneDeletedSinceStagedAsync(
+        await EnsureNoneIsOnlyCopyAsync(
             session,
             file => selected.Contains(file) || directories.Contains(file) || RepositoryPath.DirectoriesOf(file).Any(selected.Contains),
             InTheWay.DeletedSinceStaged,
+            InTheWay.StagedAndNotShown,
             cancellationToken);
     }
 
@@ -220,7 +221,7 @@ internal static class FilesInTheWay
         Func<IReadOnlyList<string>, Task<IReadOnlySet<string>>> readInCommitAsync,
         CancellationToken cancellationToken)
     {
-        var deleted = await FindDeletedSinceStagedAsync(session, _ => true, cancellationToken);
+        var deleted = await DeletedOfAsync(session, NotInFolder(session, (await TreeChanges.StagedAsync(session, cancellationToken)).Contents), cancellationToken);
         if (deleted.Count == 0)
         {
             return;
@@ -246,12 +247,13 @@ internal static class FilesInTheWay
         var workingTree = session.Repository.WorkingTree!;
         var selected = paths.ToHashSet(StringComparer.Ordinal);
         var directories = paths.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
-        await EnsureNoneDeletedSinceStagedAsync(
+        await EnsureNoneIsOnlyCopyAsync(
             session,
             file => !selected.Contains(file)
                 && (directories.Contains(file)
                     || (RepositoryPath.DirectoriesOf(file).Where(selected.Contains).ToList() is { Count: > 0 } above
                         && above.All(directory => UnseenFiles.IsFile(workingTree, directory)))),
+            InTheWay.StagedInPlace,
             InTheWay.StagedInPlace,
             cancellationToken);
     }
@@ -328,7 +330,8 @@ internal static class FilesInTheWay
 
     /// <summary>
     /// Checks that no file which a stash writes has local changes. git refuses such a stash too, but it brings back the untracked
-    /// files of the stash all the same, and they are in the way of the next try. A deleted file does not stop git.
+    /// files of the stash all the same, and they are in the way of the next try. Older git can also replace such a file when its
+    /// folder was renamed. A deleted file does not stop git.
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit of the stash.</param>
@@ -337,10 +340,7 @@ internal static class FilesInTheWay
     /// <exception cref="LocalChangesInTheWayException">There are such files.</exception>
     public static async Task EnsureNoLocalChangesForStashAsync(WriteSession session, string stash, IReadOnlyList<string> alwaysChanged, CancellationToken cancellationToken)
     {
-        var workingTree = session.Repository.WorkingTree!;
-        var changed = (await FilesWithChangesAsync(session, cancellationToken)).Except(alwaysChanged, StringComparer.Ordinal)
-            .Where(file => UnseenFiles.IsFile(workingTree, file))
-            .ToList();
+        var changed = (await ChangedInFolderAsync(session, cancellationToken)).Except(alwaysChanged, StringComparer.Ordinal).ToList();
         var written = await WrittenOfAsync(session, changed, stash, [await StepOfStashAsync(session, stash, cancellationToken)], cancellationToken);
         if (written.Count > 0)
         {
@@ -406,6 +406,55 @@ internal static class FilesInTheWay
             await EnsureWritableAsync(session, steps, cancellationToken);
             await WrittenContents.PrepareForMergeAsync(session, [.. steps.Select(step => step.Changes)], readOthers: null, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Checks that a commit which is cherry-picked or reverted changes no file with local changes. git refuses that too, but
+    /// older git does not notice it when a folder was renamed, and replaces the file.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="commit">The commit.</param>
+    /// <param name="reverted">It is reverted.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="LocalChangesInTheWayException">There are such files.</exception>
+    public static async Task EnsureNoLocalChangesForCommitAsync(WriteSession session, string commit, bool reverted, CancellationToken cancellationToken)
+    {
+        if (await ChangedInFolderAsync(session, cancellationToken) is not { Count: > 0 } changed)
+        {
+            return;
+        }
+
+        var steps = await TreeChanges.OfAsync(session, [commit], reverted, cancellationToken);
+        ThrowIfAnyChanged(steps is [{ To: { } to }]
+            ? await WrittenOfAsync(session, changed, to, steps, cancellationToken)
+            : await TouchedAsync(session, changed, steps, cancellationToken), reverted);
+    }
+
+    /// <summary>
+    /// Checks the commits that a cherry-pick or revert in progress still applies, like
+    /// <see cref="EnsureNoLocalChangesForCommitAsync"/>. Newer git stops at such a file by itself, and leaves it alone.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="commits">The commits.</param>
+    /// <param name="reverted">They are reverted.</param>
+    /// <param name="skips">git resets the staged files and those with conflicts first.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="LocalChangesInTheWayException">There are such files.</exception>
+    public static async Task EnsureNoLocalChangesForRestAsync(WriteSession session, IReadOnlyList<string> commits, bool reverted, bool skips, CancellationToken cancellationToken)
+    {
+        if (commits.Count == 0
+            || !(await MergeSettings.ReadAsync(session, FastForward.AsConfigured, cancellationToken)).IsOlder
+            || await ChangedInFolderAsync(session, cancellationToken) is not { Count: > 0 } changed)
+        {
+            return;
+        }
+
+        if (skips)
+        {
+            changed = [.. changed.Except((await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).Files, StringComparer.Ordinal)];
+        }
+
+        ThrowIfAnyChanged(await TouchedAsync(session, changed, await TreeChanges.OfAsync(session, commits, reverted, cancellationToken), cancellationToken), reverted);
     }
 
     /// <summary>Checks a rebase of the current branch. With <c>rebase.autoStash</c> git resets the working tree even when there is nothing to rebase.</summary>
@@ -539,7 +588,7 @@ internal static class FilesInTheWay
         ThrowIfAnyHidden(unseen.Hidden.Where(touched.Contains));
     }
 
-    /// <summary>The files that one of the merges may write or delete: those it changes, and those that a rename on any side can concern.</summary>
+    /// <summary>The files that one of the merges may write or delete: those it changes, and those that it moves.</summary>
     private static async Task<HashSet<string>> TouchedAsync(WriteSession session, List<string> files, IReadOnlyList<MergeStep> steps, CancellationToken cancellationToken)
     {
         var touched = new HashSet<string>(StringComparer.Ordinal);
@@ -548,13 +597,17 @@ internal static class FilesInTheWay
             return touched;
         }
 
+        var comparer = session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         foreach (var step in steps)
         {
-            touched.UnionWith(step.Changes.Written.Select(file => file.Path).Concat(step.Changes.Deleted).Intersect(files, StringComparer.Ordinal));
+            var changed = step.Changes.Written.Select(file => file.Path).Concat(step.Changes.Deleted).ToHashSet(comparer);
+
+            // git moves a file away when the other side has a folder of its name.
+            changed.UnionWith(step.Changes.Added.SelectMany(RepositoryPath.DirectoriesOf));
+            touched.UnionWith(files.Where(changed.Contains));
             if (step.From is not null)
             {
-                var current = await TreeChanges.ToIndexAsync(session, step.From, cancellationToken);
-                touched.UnionWith(ConcernedByRenames(current, step.Changes, [.. current.Added.Intersect(files, StringComparer.Ordinal)]));
+                touched.UnionWith(ConcernedByRenames(await TreeChanges.ToIndexAsync(session, step.From, cancellationToken), step.Changes, files, comparer));
             }
         }
 
@@ -562,29 +615,33 @@ internal static class FilesInTheWay
     }
 
     /// <summary>
-    /// Those of the current side's new files that a merge writes or deletes because of a rename. git takes a file for renamed only
-    /// when its old name is gone, and a directory only when nothing is left in it, which is never so of the root.
+    /// Those of the files that a merge writes, moves or deletes because of a rename. git takes a file for renamed only when its
+    /// old name is gone, and a directory only when nothing is left in it, which is never so of the root.
     /// </summary>
     /// <param name="current">What the current side changed since the merge's base.</param>
     /// <param name="merged">What the other side changed since.</param>
-    /// <param name="added">New files of the current side.</param>
-    private static IEnumerable<string> ConcernedByRenames(TreeChanges current, TreeChanges merged, List<string> added)
+    /// <param name="files">The files.</param>
+    /// <param name="comparer">Compares paths.</param>
+    private static IEnumerable<string> ConcernedByRenames(TreeChanges current, TreeChanges merged, List<string> files, StringComparer comparer)
     {
-        if (added.Count == 0)
+        // A new file of the current side can be a renamed one that the other side changed.
+        var added = current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() ? current.Added.ToHashSet(StringComparer.Ordinal) : [];
+
+        // What one side added to a directory that the other renamed goes to the new one. A file there has its name, or that of a folder in its path.
+        var names = FollowingRenames(merged.Added, current).Concat(FollowingRenames(current.Added, merged)).SelectMany(path => path.Split('/')).ToHashSet(comparer);
+        return files.Where(file => added.Contains(file) || names.Contains(file[(file.LastIndexOf('/') + 1)..]));
+    }
+
+    /// <summary>The added files in directories that the other side may have renamed.</summary>
+    private static IEnumerable<string> FollowingRenames(IReadOnlyList<string> added, TreeChanges other)
+    {
+        if (added.Count == 0 || other.Added.Count == 0)
         {
             return [];
         }
 
-        // One of them can be a renamed file that the other side changed, or be where a file goes that the other side added to a renamed directory.
-        var left = current.Deleted.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
-        if (current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() || merged.Added.SelectMany(RepositoryPath.DirectoriesOf).Any(left.Contains))
-        {
-            return added;
-        }
-
-        // The other side can have renamed the directory of the file.
-        var gone = merged.Deleted.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
-        return added.Where(file => RepositoryPath.DirectoriesOf(file).Any(gone.Contains));
+        var left = other.Deleted.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
+        return added.Where(file => RepositoryPath.DirectoriesOf(file).Any(left.Contains));
     }
 
     /// <summary>
@@ -665,26 +722,33 @@ internal static class FilesInTheWay
         await FilteredAway.EnsureNoneAsync(session, changed, changes.Contents, byUser: false, cancellationToken);
     }
 
-    /// <exception cref="FilesInTheWayException">Such files are staged, and the folder does not have them any more.</exception>
-    private static async Task EnsureNoneDeletedSinceStagedAsync(WriteSession session, Func<string, bool> isConcerned, InTheWay kind, CancellationToken cancellationToken)
+    /// <exception cref="FilesInTheWayException">Such files are staged, neither the folder nor HEAD has what is staged.</exception>
+    private static async Task EnsureNoneIsOnlyCopyAsync(WriteSession session, Func<string, bool> isConcerned, InTheWay kind, InTheWay notShown, CancellationToken cancellationToken)
     {
-        if (await FindDeletedSinceStagedAsync(session, isConcerned, cancellationToken) is { Count: > 0 } deleted)
+        var staged = await TreeChanges.StagedAsync(session, cancellationToken);
+        var before = staged.OldContents.Select(content => content.ObjectId).ToHashSet(StringComparer.Ordinal);
+        var gone = NotInFolder(session, staged.Contents.Where(content => !before.Contains(content.ObjectId) && isConcerned(content.Path)));
+        var deleted = await DeletedOfAsync(session, gone, cancellationToken);
+        if (deleted.Count > 0)
         {
             throw new FilesInTheWayException(deleted, kind);
         }
+
+        if (gone.Count > 0)
+        {
+            throw new FilesInTheWayException([.. gone.Order(StringComparer.Ordinal)], notShown);
+        }
     }
 
-    private static async Task<IReadOnlyList<string>> FindDeletedSinceStagedAsync(WriteSession session, Func<string, bool> isConcerned, CancellationToken cancellationToken)
+    private static List<string> NotInFolder(WriteSession session, IEnumerable<WrittenContent> staged) =>
+        [.. staged.Select(content => content.Path).Where(file => !UnseenFiles.IsFile(session.Repository.WorkingTree!, file))];
+
+    /// <summary>Those of the files that git shows as deleted: not marked ones, and none outside of a sparse checkout, which nobody deleted.</summary>
+    private static async Task<IReadOnlyList<string>> DeletedOfAsync(WriteSession session, List<string> gone, CancellationToken cancellationToken)
     {
-        var workingTree = session.Repository.WorkingTree!;
-        var gone = (await TreeChanges.StagedAsync(session, cancellationToken)).Contents
-            .Select(content => content.Path)
-            .Where(file => isConcerned(file) && !UnseenFiles.IsFile(workingTree, file))
-            .ToList();
         var deleted = new List<string>();
         foreach (var batch in PathBatches.Split(gone))
         {
-            // Not those outside of a sparse checkout, which nobody deleted.
             var result = await session.ReadAsync(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=DT", "--", .. batch], cancellationToken);
             deleted.AddRange(Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries).Intersect(batch, StringComparer.Ordinal));
         }
@@ -775,6 +839,21 @@ internal static class FilesInTheWay
         }
 
         return touched;
+    }
+
+    /// <summary>The files with local changes that are still there.</summary>
+    private static async Task<List<string>> ChangedInFolderAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var workingTree = session.Repository.WorkingTree!;
+        return [.. (await FilesWithChangesAsync(session, cancellationToken)).Where(file => UnseenFiles.IsFile(workingTree, file))];
+    }
+
+    private static void ThrowIfAnyChanged(HashSet<string> files, bool reverted)
+    {
+        if (files.Count > 0)
+        {
+            throw new LocalChangesInTheWayException([.. files.Order(StringComparer.Ordinal)], areStaged: false, reverted ? "revert" : "cherry-pick");
+        }
     }
 
     private static async Task<string> HeadAsync(WriteSession session, CancellationToken cancellationToken) =>
@@ -933,19 +1012,24 @@ internal static class FilesInTheWay
     /// <summary>What the user's settings make of a merge.</summary>
     /// <param name="PreventFastForward">git makes a merge commit also where it could move the branch forward.</param>
     /// <param name="HasOwnOptions">A strategy or options of the branch are set, which may refuse or change more than a usual merge.</param>
-    private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions)
+    /// <param name="IsOlder">The strategy is that of older git, which can replace files with local changes.</param>
+    private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions, bool IsOlder)
     {
+        private static readonly IReadOnlyList<string> OlderStrategies = ["recursive", "subtree"];
+
         public static async Task<MergeSettings> ReadAsync(WriteSession session, FastForward fastForward, CancellationToken cancellationToken)
         {
             var entries = await session.ReadConfigAsync(cancellationToken);
-            var hasOwnOptions = entries.Any(entry =>
-                entry.Key is "pull.twohead" || (entry.Key.StartsWith("branch.", StringComparison.Ordinal) && entry.Key.EndsWith(".mergeoptions", StringComparison.Ordinal)));
+            var own = entries.Where(entry =>
+                entry.Key is "pull.twohead" || (entry.Key.StartsWith("branch.", StringComparison.Ordinal) && entry.Key.EndsWith(".mergeoptions", StringComparison.Ordinal))).ToList();
             var makesCommit = fastForward switch
             {
                 FastForward.AsConfigured => entries.Any(entry => entry.Key == "merge.ff" && entry.Value != "only" && !RepositoryConfig.IsTrue(entry.Value)),
                 _ => fastForward == FastForward.Never,
             };
-            return new MergeSettings(hasOwnOptions || makesCommit, hasOwnOptions);
+            var isOlder = !session.Repository.Capabilities.MergeKeepsLocalChanges
+                || own.Exists(entry => OlderStrategies.Any(strategy => entry.Value?.Contains(strategy, StringComparison.Ordinal) == true));
+            return new MergeSettings(own.Count > 0 || makesCommit, own.Count > 0, isOlder);
         }
     }
 }
@@ -967,6 +1051,9 @@ public enum InTheWay
 
     /// <summary>It was deleted after it was staged, and what is staged would go.</summary>
     DeletedSinceStaged,
+
+    /// <summary>It is staged and not in the folder, which git does not show: the file is marked, or outside of a sparse checkout.</summary>
+    StagedAndNotShown,
 }
 
 /// <summary>git could overwrite or delete files whose contents are in no commit; nothing was done.</summary>
@@ -981,6 +1068,8 @@ public sealed class FilesInTheWayException(IReadOnlyList<string> paths, InTheWay
             $"{Name(paths)} changed after {(paths.Count == 1 ? "it was" : "they were")} staged, and git would drop what is staged. It is in no commit. Commit or stash it first.",
         InTheWay.DeletedSinceStaged =>
             $"{Name(paths)} {(paths.Count == 1 ? "was" : "were")} deleted after {(paths.Count == 1 ? "it was" : "they were")} staged, and this would drop what is staged too. To get {(paths.Count == 1 ? "the file" : "the files")} back, discard the deletion in the list of unstaged changes. To give {(paths.Count == 1 ? "it" : "them")} up, stage the deletion.",
+        InTheWay.StagedAndNotShown =>
+            $"{Name(paths)} {(paths.Count == 1 ? "is" : "are")} staged, but not in the folder, and this would drop what is staged. It is in no commit. Commit it first. git does not show the missing {(paths.Count == 1 ? "file" : "files")} because of a sparse checkout or a mark of git update-index.",
         _ => $"git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.",
     })
 {

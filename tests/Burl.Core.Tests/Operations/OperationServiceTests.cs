@@ -835,6 +835,117 @@ public sealed class OperationServiceTests : IDisposable
         _repository.TryGit([command, .. command == "revert" ? new[] { "--no-edit" } : [], .. commits]).ExitCode.ShouldBe(1);
     }
 
+    /// <summary>
+    /// main moves the folder lib to app, except for lib/b, which topic moves too. The merge of older git takes lib/in/d for
+    /// the file of topic then, and replaces it. The branch other has a commit that brings lib/b back.
+    /// </summary>
+    private void MoveAFolderOnBothSides()
+    {
+        foreach (var file in (string[])["lib/a", "lib/b", "lib/c"])
+        {
+            _repository.WriteFile(file, string.Concat(Enumerable.Range(1, 9).Select(line => $"{file} {line}\n")));
+        }
+
+        _repository.Commit("Folder");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        Move("lib/b", "app/in/d");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "--create", "back");
+        Move("app/in/d", "lib/b");
+        _repository.Commit("Back");
+        _repository.Git("switch", "--quiet", "main");
+        Move("lib/a", "app/a");
+        Move("lib/c", "app/c");
+        Move("lib/b", "lib/in/d");
+        _repository.Commit("Moved");
+
+        void Move(string from, string to)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_repository.FullPath(to))!);
+            _repository.Git("mv", from, to);
+        }
+    }
+
+    [Theory]
+    [InlineData("cherry-pick")]
+    [InlineData("revert")]
+    [InlineData("merge")]
+    [InlineData("merge", "branch.main.mergeOptions", "--no-ff")]
+    [InlineData("merge", "pull.twohead", "recursive")]
+    public async Task ALocalChangeOfAMovedFile_IsNotReplaced(string operation, string? setting = null, string? value = null)
+    {
+        var writer = Writers.CreateTrusting();
+        MoveAFolderOnBothSides();
+        if (setting is not null)
+        {
+            _repository.Git("config", setting, value!);
+        }
+
+        _repository.WriteFile("lib/in/d", "only copy\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Task StartAsync() => operation switch
+        {
+            "merge" => OperationService.MergeAsync(writer, context, "main", "refs/heads/topic", Timeout, Token),
+            "cherry-pick" => OperationService.CherryPickAsync(writer, context, "main", _repository.Git("rev-parse", "topic"), Timeout, Token),
+            _ => OperationService.RevertAsync(writer, context, "main", _repository.Git("rev-parse", "back"), Timeout, Token),
+        };
+
+        if (setting == "branch.main.mergeOptions" && context.Capabilities.MergeKeepsLocalChanges)
+        {
+            // Options may choose a strategy that takes nothing of the other side, so it is left to git.
+            await StartAsync();
+            File.ReadAllText(_repository.FullPath("lib/in/d")).ShouldBe("only copy\n");
+            return;
+        }
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(StartAsync)).Paths.ShouldBe(["lib/in/d"]);
+
+        File.ReadAllText(_repository.FullPath("lib/in/d")).ShouldBe("only copy\n");
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+
+        _repository.Git("restore", "lib/in/d");
+        _repository.WriteFile("b.txt", "only copy\n");
+        await StartAsync();
+
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("only copy\n");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALocalChangeOfAFileThatALaterCommitMoves_IsNotReplaced(bool skips)
+    {
+        var writer = Writers.CreateTrusting();
+        _repository.Git("config", "pull.twohead", "recursive");
+        MoveAFolderOnBothSides();
+        _repository.Git("switch", "--quiet", "--create", "sequence", "main~1");
+        _repository.WriteFile("a.txt", "topic\n").Commit("One");
+        _repository.Git("cherry-pick", "topic");
+        _repository.WriteFile("a.txt", "topic 2\n").Git("commit", "--quiet", "--all", "--amend", "--no-edit");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("a.txt", "main\n").Commit("Main");
+        _repository.TryGit("cherry-pick", "sequence~1", "sequence").ExitCode.ShouldBe(1);
+        _repository.WriteFile("lib/in/d", "only copy\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        if (!skips)
+        {
+            Resolve("both\n");
+            await OperationSteps.CommitAsync(writer, context, "main", "One", Timeout, Token);
+        }
+
+        Task<OperationOutcome> StepAsync() => skips
+            ? OperationSteps.SkipAsync(writer, _backups.Store, context, withoutBackup: false, Timeout, Token)
+            : OperationSteps.ContinueAsync(writer, context, Timeout, Token);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(StepAsync)).Paths.ShouldBe(["lib/in/d"]);
+
+        File.ReadAllText(_repository.FullPath("lib/in/d")).ShouldBe("only copy\n");
+        _repository.Git("restore", "lib/in/d");
+
+        // Only the file with the conflict of the skipped commit is changed now, which git resets. The next commit changes it too.
+        (await StepAsync()).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+    }
+
     [Fact]
     public async Task ContinueAsync_AppliesTheRemainingCommitsOfACherryPick()
     {

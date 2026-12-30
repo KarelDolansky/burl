@@ -27,6 +27,12 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>sparse-checkout check-rules</c>: which files a sparse checkout has in the working tree (2.41).</summary>
     public bool SparseCheckoutRules => Version >= new GitVersion(2, 41, 0);
 
+    /// <summary><c>merge</c>, <c>cherry-pick</c> and <c>revert</c> never replace a file with local changes; the strategy of older git can, when a folder was renamed (2.34).</summary>
+    public bool MergeKeepsLocalChanges => Version >= new GitVersion(2, 34, 0);
+
+    /// <summary><c>stash apply</c> never replaces a file with local changes; it merged like older git longer than the other commands (2.37).</summary>
+    public bool StashKeepsLocalChanges => Version >= new GitVersion(2, 37, 0);
+
     /// <summary><c>stash apply</c> writes the untracked files last, by the <c>.gitattributes</c> of the stash; older git may write them first, by those from before (2.34).</summary>
     public bool StashWritesUntrackedLast => Version >= new GitVersion(2, 34, 0);
 

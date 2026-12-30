@@ -213,7 +213,7 @@ public static class StashWriteService
                 settings.AddRange(AlwaysChanged.MergeSettings);
             }
 
-            if (untracked.Count > 0)
+            if (untracked.Count > 0 || !repository.Capabilities.StashKeepsLocalChanges)
             {
                 await FilesInTheWay.EnsureNoLocalChangesForStashAsync(session, commit, alwaysChanged, token);
             }
@@ -420,6 +420,12 @@ public static class StashWriteService
             throw new StashIndexConflictException($"git {session.Repository.Capabilities.Version} restores staged changes only when nothing else is staged.");
         }
 
+        // The index of older git would have a file and a folder of the same name after it.
+        if (!session.Repository.Capabilities.StashMergesIndex && FindInPlace(staged, restored) is { Count: > 0 } inPlace)
+        {
+            throw new StashIndexConflictException($"The stash has staged changes of {FilesInTheWayException.Name(inPlace)}. A file is in place of a folder there now, or the other way round.");
+        }
+
         // A deleted file does not stop git, but something else in its place does.
         var workingTree = session.Repository.WorkingTree!;
         var files = staged.Files.Intersect(restored.Files, StringComparer.Ordinal).Except(changed.Files, StringComparer.Ordinal)
@@ -430,6 +436,16 @@ public static class StashWriteService
         {
             throw new StashIndexConflictException($"The stash has staged changes of {FilesInTheWayException.Name(local)}, which {(local.Count == 1 ? "has" : "have")} other changes in the folder.");
         }
+    }
+
+    /// <summary>The files that a stash has staged in place of a folder in the index, or in a folder in place of a file.</summary>
+    /// <param name="staged">What was staged.</param>
+    /// <param name="restored">What changes from the index of the stash to the current one.</param>
+    private static List<string> FindInPlace(TreeChanges staged, TreeChanges restored)
+    {
+        var kept = restored.Added.Except(staged.Deleted, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        var directories = kept.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
+        return [.. staged.Written.Select(file => file.Path).Where(file => directories.Contains(file) || RepositoryPath.DirectoriesOf(file).Any(kept.Contains))];
     }
 
     /// <summary>Finds the files because of which git never applies the stash, so that its message does not send the user in circles.</summary>
@@ -697,12 +713,12 @@ public static class StashWriteService
 
         // The stash takes away what it deletes before git gets to the untracked files, but leaves a file that git does not
         // track any more. A file it only took out of the index is among its tracked and its untracked files, so git restores
-        // that one with the tracked ones.
+        // that one with the tracked ones. It needs that file itself to be there, not one in place of its folder.
         var changed = await TreeChanges.BetweenAsync(session, commit + "^1", commit, cancellationToken);
         var staged = await TreeChanges.BetweenAsync(session, commit + "^1", commit + "^2", cancellationToken);
         var comparer = UnstorableFiles.IgnoresCase(workingTree) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var deleted = changed.Deleted.Intersect(await ReadPathsAsync(session, ["ls-files", "-z"], cancellationToken), comparer).ToHashSet(comparer);
-        var restored = staged.Deleted.ToHashSet(comparer);
+        var restored = staged.Deleted.Intersect(files, comparer).ToHashSet(comparer);
         inTheWay.RemoveAll(path => FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory
             ? HasOnly(deleted, workingTree, path)
             : deleted.Contains(path) || restored.Contains(path));
@@ -718,7 +734,8 @@ public static class StashWriteService
     /// <summary>
     /// Checks that all files of a stash can be in one folder. git keeps a new file that was staged and deleted since, and next
     /// to it the untracked file or folder that took its place. It applies the first and then stops at the second. Older git
-    /// also stops at a changed file that was taken out of the index, because it has written the untracked one before.
+    /// also stops at a changed file that was taken out of the index, and at a deleted one with something untracked in its
+    /// place, because it has written the untracked ones before.
     /// </summary>
     /// <exception cref="StashFilesInTheWayException">They cannot.</exception>
     private static void EnsureFitTogether(RepositoryContext repository, string stash, IReadOnlyList<WrittenContent> untracked, TreeChanges changed)
@@ -730,10 +747,11 @@ public static class StashWriteService
 
         var comparer = UnstorableFiles.IgnoresCase(repository.WorkingTree!) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var written = changed.Written.Select(file => file.Path).ToHashSet(comparer);
-        var directories = written.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(comparer);
+        var others = repository.Capabilities.StashWritesUntrackedLast ? written : written.Concat(changed.Deleted).ToHashSet(comparer);
+        var directories = others.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(comparer);
         var displaced = untracked.Select(content => content.Path)
             .Where(file => directories.Contains(file)
-                || RepositoryPath.DirectoriesOf(file).Any(written.Contains)
+                || RepositoryPath.DirectoriesOf(file).Any(others.Contains)
                 || (!repository.Capabilities.StashWritesUntrackedLast && written.Contains(file)))
             .ToList();
         if (displaced.Count > 0)

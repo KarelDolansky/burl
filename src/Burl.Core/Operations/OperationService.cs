@@ -245,7 +245,8 @@ public static partial class OperationService
 
     /// <summary>Checks the commits that a continue or skip still applies, and the automatic stash after them.</summary>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
-    private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken)
+    /// <exception cref="LocalChangesInTheWayException">git could overwrite files with local changes.</exception>
+    private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, bool skips, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
         IReadOnlyList<MergeStep> steps = [];
@@ -253,6 +254,7 @@ public static partial class OperationService
         {
             var rest = await SequencerTodo.ReadRestAsync(repository.Files, repository.GitDirectory, cancellationToken);
             await FilesInTheWay.EnsureNoneForCommitsAsync(session, rest, reverted: operation == OperationInProgress.Revert, cancellationToken);
+            await FilesInTheWay.EnsureNoLocalChangesForRestAsync(session, rest, reverted: operation == OperationInProgress.Revert, skips, cancellationToken);
         }
         else if (await OperationDetails.ReadAsync(repository, cancellationToken) is { Onto: { } onto }
             && await OperationDetails.StartAsync(repository, operation, cancellationToken) is { } tip)
@@ -568,6 +570,7 @@ public static partial class OperationService
                 break;
             default:
                 await FilesInTheWay.EnsureNoneForCommitsAsync(session, [commit], reverted: command == "revert", cancellationToken);
+                await FilesInTheWay.EnsureNoLocalChangesForCommitAsync(session, commit, reverted: command == "revert", cancellationToken);
                 break;
         }
     }
@@ -612,7 +615,7 @@ public static partial class OperationService
             }
 
             await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Continue, token);
-            await EnsureNothingInTheWayOfRestAsync(session, operation, token);
+            await EnsureNothingInTheWayOfRestAsync(session, operation, skips: step != Continue, token);
             IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. UsualRevertTitle];
             var stoppedAt = await OperationDetails.StoppedAtAsync(repository, operation, token);
             using var scratch = temp.CreateScratch();

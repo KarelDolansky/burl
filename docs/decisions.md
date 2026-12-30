@@ -301,7 +301,9 @@ for them (`SchemaReferenceIds`).
   has no HEAD to restore from; with paths, `reset` never moves HEAD. When a file was deleted after it was staged, the index
   has its only copy, and git drops it without a word. So such a file stays staged (409 `files-in-the-way`, nothing is
   unstaged), also when only some of its lines are to be unstaged: discarding the deletion brings the file back, and staging the
-  deletion gives it up. A file that was changed since is unstaged as git does it, because the folder has it.
+  deletion gives it up. The same goes for a missing file whose deletion git does not show, because it is outside of a sparse
+  checkout or marked with `update-index`: it has to be committed first. A file that was changed since is unstaged as git does
+  it, because the folder has it, and so is a deleted one whose content is in HEAD, for example under its old name.
 - **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
   sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
   ones, or with `--sparse`. Since 2.54 git leaves out submodules with `ignore = all` without an error, so in a repository
@@ -448,11 +450,17 @@ for them (`SchemaReferenceIds`).
   `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A stash
   is also refused when something stands in place of a new staged file: it has both, and cannot be applied. A merge
   that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
-  changed file (`TouchedAsync`, which counts any file that may be the target of a rename). `reset --hard` leaves changes
+  changed file (`TouchedAsync`, which also counts files that git may move: the target of a rename, and a file whose name is
+  that of a folder on the other side). `reset --hard` leaves changes
   that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
   such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
   nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy marked
   files like the others.
+- **Local changes that older git replaces.** The merge of git before 2.34, and of a stash before 2.37, does not always
+  notice that a file has local changes: when one side renamed a folder and both moved a file out of it, git replaces the
+  file with that of the other side, and what the user wrote is nowhere. The strategy `recursive` does it in newer git too, until
+  2.50. So Burl looks for such files itself before a cherry-pick, revert or merge (409 `local-changes-in-the-way`), and with
+  older git also before a stash and before the rest of several commits. A rebase starts only without local changes.
 - **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
   list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
   operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
@@ -636,10 +644,12 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   them when it refuses the rest because of a file with local changes, and then they were in the way of the next try.
   So a stash with untracked files is refused before git starts (409 `local-changes-in-the-way`) when it writes such a
   file. The staged part comes last, and git finds only then that a file has local changes, or a folder in its place;
-  that is 409 `stash-index-conflict` before anything is applied.
+  that is 409 `stash-index-conflict` before anything is applied. Before 2.98 git also restores a staged file next to a
+  folder of the same name, which leaves an index that it cannot commit, so that is the same answer.
 - **Stashes that git cannot apply, or applies with an error.** git also makes stashes that it can never apply: a new
   file that was staged, deleted and replaced by an untracked folder, or the other way round, is in the stash next to
-  what replaced it. Burl refuses such a stash too and says how to read its files. A file with local changes that is
+  what replaced it. Burl refuses such a stash too and says how to read its files, with git before 2.34 also one whose
+  untracked files are in place of deleted ones. A file with local changes that is
   new in the current branch or index counts only when a rename can bring the stash to it: git takes nothing for
   renamed whose old name is still there. A file whose deletion was staged while it stayed in the folder is in the
   stash twice, and git ends with an error although it has restored it. Older git (before 2.34) ends with the same
