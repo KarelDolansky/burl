@@ -3,6 +3,7 @@ using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
+using Burl.Core.Submodules;
 
 namespace Burl.Core.Writing;
 
@@ -331,7 +332,7 @@ internal static class FilesInTheWay
     /// <summary>
     /// Checks that no file which a stash writes has local changes. git refuses such a stash too, but it brings back the untracked
     /// files of the stash all the same, and they are in the way of the next try. Older git can also replace such a file when its
-    /// folder was renamed. A deleted file does not stop git.
+    /// folder was renamed. A deleted file does not stop git, unless a directory is in its place.
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit of the stash.</param>
@@ -841,11 +842,19 @@ internal static class FilesInTheWay
         return touched;
     }
 
-    /// <summary>The files with local changes that are still there.</summary>
+    /// <summary>The files with local changes that are still there, or have a directory in their place, which stops git too.</summary>
     private static async Task<List<string>> ChangedInFolderAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var workingTree = session.Repository.WorkingTree!;
-        return [.. (await FilesWithChangesAsync(session, cancellationToken)).Where(file => UnseenFiles.IsFile(workingTree, file))];
+        var files = await FilesWithChangesAsync(session, cancellationToken);
+        var replaced = files.Where(file => UnseenFiles.ObstacleOf(workingTree, file) == file).ToHashSet(StringComparer.Ordinal);
+        foreach (var batch in PathBatches.Split([.. replaced]))
+        {
+            var entries = await session.ReadAsync(["ls-files", "--stage", "-z", "--", .. batch], cancellationToken);
+            replaced.ExceptWith(SubmoduleService.ParseSubmodules(entries.StandardOutput.Span).Select(submodule => submodule.Path));
+        }
+
+        return [.. files.Where(file => replaced.Contains(file) || UnseenFiles.IsFile(workingTree, file))];
     }
 
     private static void ThrowIfAnyChanged(HashSet<string> files, bool reverted)

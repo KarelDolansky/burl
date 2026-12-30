@@ -946,6 +946,39 @@ public sealed class OperationServiceTests : IDisposable
         (await StepAsync()).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
     }
 
+    /// <summary>git leaves the folder of a submodule alone, whatever its commit is.</summary>
+    [Fact]
+    public async Task ContinueAsync_AppliesTheNewCommitOfASubmoduleThatIsAtAnotherOne()
+    {
+        using var library = TestRepository.Create();
+        library.WriteFile("lib.txt", "one\n").Commit("Library");
+        var first = library.Git("rev-parse", "HEAD");
+        library.WriteFile("lib.txt", "two\n").Commit("Two");
+        _repository.Git("config", "pull.twohead", "recursive");
+        _repository.Git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", library.Path, "lib");
+        var second = _repository.Git("-C", "lib", "rev-parse", "HEAD");
+        _repository.Git("-C", "lib", "checkout", "--quiet", first);
+        _repository.Commit("Add a library");
+        _repository.Git("switch", "--quiet", "--create", "bump");
+        _repository.WriteFile("a.txt", "topic\n").Commit("One");
+        _repository.Git("update-index", "--cacheinfo", $"160000,{second},lib");
+        _repository.Git("commit", "--quiet", "--message", "Two");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("a.txt", "main\n").Commit("Main");
+        _repository.TryGit("cherry-pick", "bump~1", "bump").ExitCode.ShouldBe(1);
+        GitCli.Expect(_repository.FullPath("lib"), null, "commit", "--quiet", "--allow-empty", "--message", "Mine");
+        var mine = _repository.Git("-C", "lib", "rev-parse", "HEAD");
+        var writer = Writers.CreateTrusting();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Resolve("both\n");
+        await OperationSteps.CommitAsync(writer, context, "main", "One", Timeout, Token);
+
+        (await OperationSteps.ContinueAsync(writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        _repository.Git("rev-parse", "HEAD:lib").ShouldBe(second);
+        _repository.Git("-C", "lib", "rev-parse", "HEAD").ShouldBe(mine);
+    }
+
     [Fact]
     public async Task ContinueAsync_AppliesTheRemainingCommitsOfACherryPick()
     {

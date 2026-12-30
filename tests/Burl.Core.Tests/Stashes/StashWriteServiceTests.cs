@@ -694,6 +694,66 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.Git("stash", "list").ShouldNotBeEmpty();
     }
 
+    /// <summary>git refuses to delete the file then, but brings back the untracked files all the same.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ApplyAsync_AppliesNothingWhenAFolderIsInPlaceOfAFileThatTheStashDeletes(bool restoreIndex)
+    {
+        _repository.DeleteFile("a.txt").WriteFile("new.txt", "untracked\n").Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.DeleteFile("a.txt");
+        Directory.CreateDirectory(_repository.FullPath("a.txt"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var apply = () => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex, Token);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(apply)).Paths.ShouldBe(["a.txt"]);
+
+        File.Exists(_repository.FullPath("new.txt")).ShouldBeFalse();
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+        Directory.Delete(_repository.FullPath("a.txt"));
+        (await apply()).Conflicts.ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("untracked\n");
+    }
+
+    /// <summary>git leaves the folder of a submodule alone, whatever its commit is.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task ApplyAsync_BringsBackTheChangeOfASubmoduleThatIsAtAnotherCommit(bool removed, bool restoreIndex)
+    {
+        using var library = TestRepository.Create();
+        library.WriteFile("lib.txt", "one\n").Commit("Library");
+        _repository.Git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", library.Path, "lib");
+        _repository.Commit("Add a library");
+        void CommitInLibrary() => GitCli.Expect(_repository.FullPath("lib"), null, "commit", "--quiet", "--allow-empty", "--message", "Two");
+        _repository.WriteFile("new.txt", "untracked\n");
+        if (removed)
+        {
+            _repository.Git("rm", "--quiet", "lib");
+            _repository.Git("stash", "push", "--quiet", "--include-untracked");
+            _repository.Git("-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init");
+            CommitInLibrary();
+        }
+        else
+        {
+            CommitInLibrary();
+            _repository.Git("add", "lib");
+            _repository.Git("stash", "push", "--quiet", "--include-untracked");
+        }
+
+        _repository.Git("diff", "--name-only").ShouldBe("lib");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex, Token)).Conflicts.ShouldBeFalse();
+
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("untracked\n");
+        File.Exists(_repository.FullPath("lib/lib.txt")).ShouldBeTrue();
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        _repository.Git("diff", "--cached", "--name-only", "--diff-filter=MD", "--", "lib").ShouldBe(restoreIndex ? "lib" : "");
+    }
+
     /// <summary>The merge of older git does not notice the changes when the folder of the file was renamed.</summary>
     [Fact]
     public async Task ApplyAsync_KeepsLocalChangesInAMovedFolder()
