@@ -605,6 +605,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   rejection that forcing can get past, and lists the commits that it would delete from the remote (`replaced`). These are
   the ones between the local branch and the tracking ref, which is exact because the lease refuses any other state of the
   remote. Without a commit in common the list is the whole history of the remote branch, and the dialog says so.
+- **The first push of a branch** shows what it sends before it does (`GET …/push/preview`, `PushPreview`). It asks no server:
+  the state of the remote is that of the last fetch, and the dialog says so, or that nothing was fetched yet. The commits are
+  the ones that no branch of the remote has (`rev-list <commit> --not --glob=<fetch refspecs>`), or, when the branch is there
+  already, that this one does not have. The addresses come from `git remote get-url --push --all`, the only form of `remote`
+  in the read allowlist, because a push can go to another address than a fetch (`pushurl`, `pushInsteadOf`) and to several.
+  `push.followTags` sends tags too, so the dialog names it. The answer carries the commit that was shown: when the branch is
+  at another one by then, nothing is pushed (409 `branch-moved`) and the dialog shows the new state. Without the preview
+  there is no push from the dialog.
 - **Shallow clones** (`git clone --depth`). git takes the oldest commits of such a clone for ones without a parent and
   says nothing. An amended one then has no history, and a forced push of it deletes all earlier commits from the remote; a
   revert of one deletes all of its files; a cherry-pick or rebase applies all of them. Burl reads the list of these

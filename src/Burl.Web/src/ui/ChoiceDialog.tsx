@@ -10,6 +10,8 @@ export interface Choice {
   onSelect: () => void;
   /** Drawn in the deletion colour instead of the accent colour. */
   destructive?: boolean;
+  /** Cannot be chosen yet. */
+  disabled?: boolean;
 }
 
 /**
@@ -46,6 +48,7 @@ export function ChoiceDialog({
           <button
             key={choice.label}
             type="button"
+            disabled={choice.disabled}
             className={`${buttonClass} ${
               choice.destructive === true
                 ? 'border-del-strong bg-del-bg'

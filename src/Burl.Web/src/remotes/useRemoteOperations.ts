@@ -30,7 +30,8 @@ export type RemoteOperations = ReturnType<typeof useRemoteOperations>;
 /** A question the user answers before the operation goes on. The answer is meant for `branch` only. */
 export type RemoteQuestion =
   | { kind: 'diverged'; branch: string }
-  | { kind: 'upstream-missing'; branch: string; upstream: string | null }
+  /** `hasMoved`: the user agreed to a push already, but the branch was at another commit then. */
+  | { kind: 'upstream-missing'; branch: string; upstream: string | null; hasMoved: boolean }
   /** `remote` is where the push was asked to go; null: the branch's own remote. */
   | {
       kind: 'push-rejected';
@@ -54,6 +55,10 @@ interface PushOptions {
   forceWithLease?: boolean;
   /** Like {@link PullOptions.branch}. */
   branch?: string;
+  /** The commit that the user saw as the last one of the branch. */
+  commit?: string;
+  /** The question that this push answers. */
+  question?: RemoteQuestion;
 }
 
 function newOperationId(): string {
@@ -81,6 +86,7 @@ export function useRemoteOperations(repoId: string) {
       operation: RemoteOperation,
       call: (operationId: string, signal: AbortSignal) => Promise<void>,
       remote: string | null = null,
+      answered: RemoteQuestion | null = null,
     ) => {
       perform('remote', async () => {
         const operationId = newOperationId();
@@ -116,7 +122,14 @@ export function useRemoteOperations(repoId: string) {
                   kind: 'upstream-missing',
                   branch,
                   upstream: problem?.upstream ?? null,
+                  hasMoved: false,
                 });
+                return;
+              case 'branch-moved':
+                if (answered?.kind !== 'upstream-missing') {
+                  break;
+                }
+                setQuestion({ ...answered, hasMoved: true });
                 return;
               case 'push-rejected':
                 if (problem?.reason !== 'remote-rejected' && problem?.reason !== 'other') {
@@ -169,14 +182,15 @@ export function useRemoteOperations(repoId: string) {
       [guard, repoId, run, shownBranch],
     ),
     push: useCallback(
-      ({ remote = null, forceWithLease = false, branch }: PushOptions = {}) => {
+      ({ remote = null, forceWithLease = false, branch, commit, question: answered }: PushOptions = {}) => {
         const pushed = branch ?? shownBranch;
         run(
           'push',
           async (operationId, signal) => {
-            await push(repoId, pushed, remote, forceWithLease, operationId, signal);
+            await push(repoId, pushed, remote, commit ?? null, forceWithLease, operationId, signal);
           },
           remote,
+          answered,
         );
       },
       [repoId, run, shownBranch],

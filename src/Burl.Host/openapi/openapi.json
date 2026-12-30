@@ -3046,12 +3046,59 @@
         }
       }
     },
+    "/api/repos/{repoId}/push/preview": {
+      "get": {
+        "tags": [
+          "Remotes"
+        ],
+        "description": "What a push of the current branch to a remote would send, as far as this repository knows from the last fetch or push; asks no server. 409 branch-changed when another branch is checked out, no-current-branch when it has no commits.",
+        "operationId": "PreviewPush",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "remote",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/push": {
       "post": {
         "tags": [
           "Remotes"
         ],
-        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching.",
+        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, branch-moved when it is at another commit, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching.",
         "operationId": "Push",
         "parameters": [
           {
@@ -5321,6 +5368,28 @@
         },
         "description": "A file that changed between two commits (a commit and its first parent, or the two sides of a comparison)."
       },
+      "CommitList": {
+        "required": [
+          "count",
+          "latest"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many there are.",
+            "format": "int64"
+          },
+          "latest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedCommit"
+            },
+            "description": "The newest of them, newest first."
+          }
+        },
+        "description": "Commits that a push takes to the remote, or away from it."
+      },
       "CommitMessageHelp": {
         "required": [
           "template",
@@ -7322,6 +7391,26 @@
           }
         }
       },
+      "ListedCommit": {
+        "required": [
+          "id",
+          "author",
+          "subject"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "description": "A commit in a CommitList."
+      },
       "ListedSetting": {
         "required": [
           "key",
@@ -8179,10 +8268,60 @@
           }
         }
       },
+      "PushPreview": {
+        "required": [
+          "branch",
+          "commit",
+          "addresses",
+          "state",
+          "trackingBranch",
+          "commits",
+          "sendsTags"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "The branch; it has the same name on the remote."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Full id of its last commit, which the push takes to be sure that nothing else is sent."
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens."
+          },
+          "state": {
+            "description": "What the remote had.",
+            "$ref": "#/components/schemas/RemoteBranchState"
+          },
+          "trackingBranch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Short name of the branch that stands for the remote one here; null when the configuration has none."
+          },
+          "commits": {
+            "description": "The commits that the remote branch, or a remote without that branch, did not have.",
+            "$ref": "#/components/schemas/CommitList"
+          },
+          "sendsTags": {
+            "type": "boolean",
+            "description": "git also sends the annotated tags of the commits (`push.followTags`)."
+          }
+        },
+        "description": "What a push of the current branch to a remote would do. It only reads this repository and asks no server."
+      },
       "PushRequest": {
         "required": [
           "branch",
           "remote",
+          "commit",
           "forceWithLease",
           "operationId"
         ],
@@ -8201,6 +8340,13 @@
               "string"
             ],
             "description": "Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream."
+          },
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit that the user saw as the last one of the branch; omit for whichever is."
           },
           "forceWithLease": {
             "type": [
@@ -8318,6 +8464,16 @@
           }
         },
         "description": "The commit a ref points at."
+      },
+      "RemoteBranchState": {
+        "enum": [
+          "Unknown",
+          "Missing",
+          "Behind",
+          "Same",
+          "HasOthers"
+        ],
+        "description": "What a remote had of a branch when this repository heard of it the last time."
       },
       "RemoteInfo": {
         "required": [

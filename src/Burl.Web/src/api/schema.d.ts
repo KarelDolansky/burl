@@ -1364,6 +1364,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/push/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description What a push of the current branch to a remote would send, as far as this repository knows from the last fetch or push; asks no server. 409 branch-changed when another branch is checked out, no-current-branch when it has no commits. */
+    get: operations['PreviewPush'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/push': {
     parameters: {
       query?: never;
@@ -1373,7 +1390,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching. */
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, branch-moved when it is at another commit, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching. */
     post: operations['Push'];
     delete?: never;
     options?: never;
@@ -2331,6 +2348,16 @@ export interface components {
        */
       deletions: null | number;
     };
+    /** @description Commits that a push takes to the remote, or away from it. */
+    CommitList: {
+      /**
+       * Format: int64
+       * @description How many there are.
+       */
+      count: number;
+      /** @description The newest of them, newest first. */
+      latest: components['schemas']['ListedCommit'][];
+    };
     /** @description What helps to write a commit message. */
     CommitMessageHelp: {
       /** @description The text of `commit.template` without comment lines; null when there is none. */
@@ -3092,6 +3119,12 @@ export interface components {
       /** @description Selected added lines, numbered on the new side. */
       added: number[];
     };
+    /** @description A commit in a CommitList. */
+    ListedCommit: {
+      id: string;
+      author: string;
+      subject: string;
+    };
     /** @description Any setting that git reads. */
     ListedSetting: {
       /** @description The key as git lists it, without credentials. */
@@ -3412,11 +3445,30 @@ export interface components {
     PullResponse: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
+    /** @description What a push of the current branch to a remote would do. It only reads this repository and asks no server. */
+    PushPreview: {
+      /** @description The branch; it has the same name on the remote. */
+      branch: string;
+      /** @description Full id of its last commit, which the push takes to be sure that nothing else is sent. */
+      commit: string;
+      /** @description Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens. */
+      addresses: string[];
+      /** @description What the remote had. */
+      state: components['schemas']['RemoteBranchState'];
+      /** @description Short name of the branch that stands for the remote one here; null when the configuration has none. */
+      trackingBranch: null | string;
+      /** @description The commits that the remote branch, or a remote without that branch, did not have. */
+      commits: components['schemas']['CommitList'];
+      /** @description git also sends the annotated tags of the commits (`push.followTags`). */
+      sendsTags: boolean;
+    };
     PushRequest: {
       /** @description The branch the user saw as the current one; omit for whichever is. */
       branch: null | string;
       /** @description Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream. */
       remote: null | string;
+      /** @description The commit that the user saw as the last one of the branch; omit for whichever is. */
+      commit: null | string;
       /** @description Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch. */
       forceWithLease: null | boolean;
       /** @description Id the client subscribed to for progress. */
@@ -3461,6 +3513,11 @@ export interface components {
        */
       committedAt: string;
     };
+    /**
+     * @description What a remote had of a branch when this repository heard of it the last time.
+     * @enum {unknown}
+     */
+    RemoteBranchState: 'Unknown' | 'Missing' | 'Behind' | 'Same' | 'HasOthers';
     /** @description A configured remote. An HTTP(S) URL is shown without the user name or token it may contain. */
     RemoteInfo: {
       name: string;
@@ -6239,6 +6296,31 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PullResponse'];
+        };
+      };
+    };
+  };
+  PreviewPush: {
+    parameters: {
+      query: {
+        branch: string;
+        remote: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PushPreview'];
         };
       };
     };

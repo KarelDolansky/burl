@@ -76,3 +76,39 @@ test('forces only the branch that was rejected, not one checked out in a termina
   await expect(page.getByRole('alert').filter({ hasText: "meant for the branch 'main'" })).toBeVisible();
   expect(git(upstream, 'rev-parse', 'main', 'second')).toBe(before);
 });
+
+test('shows what the push of a new branch sends before it does', async ({
+  openBurl,
+  fixtureRepository,
+}, testInfo) => {
+  const upstream = testInfo.outputPath('upstream.git');
+  git(fixtureRepository, 'init', '--quiet', '--bare', upstream);
+  git(fixtureRepository, 'remote', 'add', 'origin', upstream);
+  git(fixtureRepository, 'push', '--quiet', 'origin', 'HEAD~2:refs/heads/main');
+  git(fixtureRepository, 'switch', '--quiet', '--create', 'feat/x');
+  const sent = git(fixtureRepository, 'log', '--format=%s', 'feat/x', '^origin/main').split('\n');
+  const page = await openBurl([fixtureRepository]);
+
+  await page.getByRole('button', { name: 'Push' }).click();
+  await page.getByRole('button', { name: 'Trust and continue' }).click();
+
+  const dialog = page.getByRole('alertdialog', { name: 'Push feat/x' });
+  await expect(dialog).toContainText('feat/x on origin');
+  await expect(dialog).toContainText(upstream);
+  await expect(dialog).toContainText('The push creates it.');
+  const commits = dialog.getByRole('list', { name: 'Commits to push' }).getByRole('listitem');
+  await expect(commits).toHaveCount(sent.length);
+  for (const [i, subject] of sent.entries()) {
+    await expect(commits.nth(i)).toContainText(subject);
+  }
+  expect(git(upstream, 'branch', '--list', 'feat/x')).toBe('');
+
+  await dialog.getByRole('button', { name: 'Push' }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => git(upstream, 'branch', '--list', 'feat/x')).toContain('feat/x');
+  expect(git(upstream, 'rev-parse', 'feat/x')).toBe(git(fixtureRepository, 'rev-parse', 'HEAD'));
+  await expect
+    .poll(() => git(fixtureRepository, 'rev-parse', '--abbrev-ref', 'feat/x@{upstream}'))
+    .toBe('origin/feat/x');
+});

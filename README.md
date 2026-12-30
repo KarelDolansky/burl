@@ -22,7 +22,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   folder an empty repository.
 - **Fetch, pull and push** from the status strip with git's progress, your credential helpers and SSH agent. Burl fetches
   the open repositories in the background if you turn it on in the settings. Pull merges or rebases only when your
-  config or your choice says so, and a forced push only replaces what the last fetch saw.
+  config or your choice says so, the first push of a branch shows where it goes and which commits it sends, and a forced
+  push only replaces what the last fetch saw.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
@@ -65,7 +66,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
   containing folder.
 - **Lists:** move with the arrows or J/K, copy a commit id, branch name or path with `Ctrl+C`.
 - **Tabs:** drag a tab to another place, into a group or out of it, and a group by its label; the next start opens the
-  tabs, groups and their order again.
+  tabs, groups and their order again. The middle mouse button closes a tab.
 - **Keyboard shortcuts:** a command palette (`Ctrl+K` or `Ctrl+Shift+P`) with every command and its shortcut, tabs
   (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward; every shortcut can be changed
   in Settings (`Ctrl+,`).

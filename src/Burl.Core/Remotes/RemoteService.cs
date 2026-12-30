@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using Burl.Core.Branches;
@@ -43,7 +42,6 @@ public static class RemoteService
     private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
     private static readonly IReadOnlySet<int> ForkPointExitCodes = new HashSet<int> { 0, 1, 128 };
     private const long MaxFetchHeadBytes = 64 * 1024 * 1024;
-    private const int ShownReplacedCommits = 10;
 
     /// <summary>Variables with an ssh program of the user's.</summary>
     private static readonly IReadOnlyList<string> SshVariables = ["GIT_SSH_COMMAND", "GIT_SSH"];
@@ -298,6 +296,7 @@ public static class RemoteService
     /// <param name="repository">The repository.</param>
     /// <param name="branch">The branch the user saw as the current one; null for whichever is.</param>
     /// <param name="remote">A configured remote for a branch without a matching upstream; null to push to the upstream.</param>
+    /// <param name="commit">The commit that the user saw as the last one of the branch; null for whichever is.</param>
     /// <param name="forceWithLease">Replace the remote branch, but only if it is still where this repository last fetched it and that commit is part of the local branch.</param>
     /// <param name="progress">Receives git's progress lines.</param>
     /// <param name="timeout">Time limit of the transfer, the <c>pre-push</c> hook included.</param>
@@ -305,6 +304,7 @@ public static class RemoteService
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
     /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
     /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
+    /// <exception cref="BranchMovedException">The branch is at another commit than the given one.</exception>
     /// <exception cref="RefFileSharedException">git takes another branch for the current one, whose name differs only in letter case.</exception>
     /// <exception cref="UpstreamMissingException">No remote was given and the branch has no upstream of the same name.</exception>
     /// <exception cref="EarlierCommitsMissingException">The push would delete commits from the remote that a shallow clone does not have.</exception>
@@ -316,6 +316,7 @@ public static class RemoteService
         RepositoryContext repository,
         string? branch,
         string? remote,
+        string? commit,
         bool forceWithLease,
         IProgress<string>? progress,
         TimeSpan timeout,
@@ -327,6 +328,11 @@ public static class RemoteService
             var head = await RequireHeadAsync(session, branch, token);
             RefName.ValidateBranch(head.Branch);
             var source = "refs/heads/" + head.Branch;
+            if (commit is not null && await session.ResolveAsync(source + "^{commit}", token) != commit)
+            {
+                throw new BranchMovedException(head.Branch, "pushed");
+            }
+
             var refspec = source + ":" + source;
             List<string> command = ["push", "--progress", "--porcelain", "--no-recurse-submodules"];
             if (remote is null)
@@ -451,14 +457,9 @@ public static class RemoteService
                 return null;
             }
 
-            string[] range = [tracking, "^" + branch, "--"];
-            var count = await session.ReadAsync(["rev-list", "--count", .. range], cancellationToken);
-            var latest = await session.ReadAsync(["log", "-z", $"--max-count={ShownReplacedCommits}", "--encoding=UTF-8", "--format=tformat:%H%x00%aN%x00%s", .. range], cancellationToken);
+            var replaced = await CommitList.ReadAsync(arguments => session.ReadAsync(arguments, cancellationToken), [tracking, "^" + branch]);
             var common = await session.ReadAsync(["merge-base", branch, tracking], ConfigExitCodes, cancellationToken);
-            return new ReplacedCommits(
-                long.Parse(Encoding.ASCII.GetString(count.StandardOutput.Span), NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture),
-                [.. Encoding.UTF8.GetString(latest.StandardOutput.Span).Split('\0').Chunk(3).Where(fields => fields.Length == 3).Select(fields => new ReplacedCommit(fields[0], fields[1], fields[2]))],
-                common.ExitCode != 0);
+            return new ReplacedCommits(replaced.Count, replaced.Latest, common.ExitCode != 0);
         }
         catch (GitException)
         {
@@ -483,10 +484,14 @@ public static class RemoteService
         return [.. remotes.Select(remote => new RemoteInfo(remote.Key, remote.Value))];
     }
 
-    private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken)
+    private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken) =>
+        EnsureIsConfigured(await session.ReadConfigAsync(cancellationToken), remote);
+
+    /// <exception cref="ArgumentException">The configuration has no such remote.</exception>
+    internal static void EnsureIsConfigured(IReadOnlyList<ConfigEntry> config, string remote)
     {
         ArgumentException.ThrowIfNullOrEmpty(remote);
-        if (!Remotes(await session.ReadConfigAsync(cancellationToken)).Any(candidate => candidate.Name == remote))
+        if (!Remotes(config).Any(candidate => candidate.Name == remote))
         {
             throw new ArgumentException($"There is no remote '{remote}'.", nameof(remote));
         }

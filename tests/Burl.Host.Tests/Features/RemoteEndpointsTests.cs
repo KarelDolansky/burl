@@ -133,7 +133,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         _repository.Commit("Local");
         var id = await OpenAsync();
 
-        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
+        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null, null), Ct))
         {
             push.StatusCode.ShouldBe(HttpStatusCode.Conflict, await push.Content.ReadAsStringAsync(Ct));
             var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -144,7 +144,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         }
 
         _repository.Git("fetch", "--quiet");
-        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
+        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null, null), Ct))
         {
             push.StatusCode.ShouldBe(HttpStatusCode.Conflict, await push.Content.ReadAsStringAsync(Ct));
             var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -167,7 +167,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         }
 
         _repository.Git("switch", "--quiet", "--create", "topic");
-        using (var upstream = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
+        using (var upstream = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null, null), Ct))
         {
             upstream.StatusCode.ShouldBe(HttpStatusCode.Conflict, await upstream.Content.ReadAsStringAsync(Ct));
             var problem = await upstream.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -175,7 +175,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
             problem.GetProperty("branch").GetString().ShouldBe("topic");
         }
 
-        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest("main", null, true, null), Ct))
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest("main", null, null, true, null), Ct))
         {
             moved.StatusCode.ShouldBe(HttpStatusCode.Conflict, await moved.Content.ReadAsStringAsync(Ct));
             var problem = await moved.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -184,6 +184,38 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
         using var invalid = await _client.PostAsJsonAsync($"/api/repos/{id}/fetch", new FetchRequest(null, "not valid"), Ct);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_push_sends_only_the_commit_that_its_preview_showed()
+    {
+        _repository.Git("switch", "--quiet", "--create", "feat/x");
+        _repository.WriteFile("c.txt", "c\n");
+        var shown = _repository.Commit("Local");
+        var id = await OpenAsync();
+
+        var preview = await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/push/preview?branch=feat%2Fx&remote=origin", Ct);
+        preview.GetProperty("commit").GetString().ShouldBe(shown);
+        preview.GetProperty("state").GetString().ShouldBe("Missing");
+        preview.GetProperty("trackingBranch").GetString().ShouldBe("origin/feat/x");
+        preview.GetProperty("commits").GetProperty("count").GetInt32().ShouldBe(1);
+        preview.GetProperty("commits").GetProperty("latest").EnumerateArray().ShouldHaveSingleItem().GetProperty("subject").GetString().ShouldBe("Local");
+
+        _repository.WriteFile("c.txt", "more\n");
+        var next = _repository.Commit("Later");
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest("feat/x", "origin", shown, null, null), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict, await moved.Content.ReadAsStringAsync(Ct));
+            var problem = await moved.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/branch-moved");
+            problem.GetProperty("branch").GetString().ShouldBe("feat/x");
+        }
+
+        using var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest("feat/x", "origin", next, null, null), Ct);
+        push.StatusCode.ShouldBe(HttpStatusCode.OK, await push.Content.ReadAsStringAsync(Ct));
+
+        using var missing = await _client.GetAsync($"/api/repos/{id}/push/preview?branch=feat%2Fx&remote=elsewhere", Ct);
+        missing.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     private static TimeSpan SeveralChecks => TimeSpan.FromSeconds(2.5);

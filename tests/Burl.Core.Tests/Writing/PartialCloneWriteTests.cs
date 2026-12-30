@@ -282,7 +282,7 @@ public sealed class PartialCloneWriteTests : IDisposable
         Read("a.txt").ShouldBe("newer\n");
 
         _clone.WriteFile("b.txt", "b\n").Commit("Mine");
-        await RemoteService.PushAsync(Writer, context, "main", remote: null, forceWithLease: false, progress: null, Timeout, Token);
+        await RemoteService.PushAsync(Writer, context, "main", remote: null, commit: null, forceWithLease: false, progress: null, Timeout, Token);
         _source.Git("log", "-1", "--format=%s").ShouldBe("Mine");
     }
 }

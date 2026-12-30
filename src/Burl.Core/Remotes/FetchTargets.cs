@@ -37,6 +37,10 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
             .Select(entry => TrackingRefBy(entry.Value!, branch))
             .FirstOrDefault(tracking => tracking is not null);
 
+    /// <summary>The names or patterns in <c>refs/remotes/</c> of all that a fetch gets from the remote.</summary>
+    public static IEnumerable<string> TrackingOf(IReadOnlyList<ConfigEntry> config, string remote) =>
+        Of(config, remote).Tracking.Where(refspec => !refspec.StartsWith('^')).Select(TargetOf).OfType<string>();
+
     private static string? TrackingRefBy(string refspec, string branch)
     {
         if (refspec.StartsWith('^') || TargetOf(refspec) is not { } target)

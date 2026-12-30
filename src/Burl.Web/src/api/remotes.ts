@@ -7,6 +7,7 @@ export type RemoteProgress = components['schemas']['RemoteProgress'];
 export type PullMode = NonNullable<components['schemas']['PullMode']>;
 export type PullResponse = components['schemas']['PullResponse'];
 export type PushResult = components['schemas']['PushResult'];
+export type PushPreview = components['schemas']['PushPreview'];
 
 export async function listRemotes(repoId: string, signal: AbortSignal): Promise<RemoteInfo[]> {
   return unwrap(
@@ -50,14 +51,31 @@ export async function pull(
   );
 }
 
+/** What a push of the current branch to `remote` would send, as far as the repository knows. */
+export async function previewPush(
+  repoId: string,
+  branch: string,
+  remote: string,
+  signal: AbortSignal,
+): Promise<PushPreview> {
+  return unwrap(
+    'GET /api/repos/{repoId}/push/preview',
+    await api.GET('/api/repos/{repoId}/push/preview', {
+      params: { path: { repoId }, query: { branch, remote } },
+      signal,
+    }),
+  );
+}
+
 /**
  * Pushes the current branch to its upstream, or to `remote` (which becomes the upstream); 409 `branch-changed` when
- * the current branch is not `branch` (null: any).
+ * the current branch is not `branch` (null: any), `branch-moved` when it is not at `commit` (null: any).
  */
 export async function push(
   repoId: string,
   branch: string | null,
   remote: string | null,
+  commit: string | null,
   forceWithLease: boolean,
   operationId: string,
   signal: AbortSignal,
@@ -66,7 +84,7 @@ export async function push(
     'POST /api/repos/{repoId}/push',
     await api.POST('/api/repos/{repoId}/push', {
       params: { path: { repoId } },
-      body: { branch, remote, forceWithLease, operationId },
+      body: { branch, remote, commit, forceWithLease, operationId },
       signal,
     }),
   );
