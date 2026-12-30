@@ -213,6 +213,26 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task RetireAsync_EndsTheProcessesAndTheNextOnesSoonAfterTheLastRequest()
+    {
+        _repository.WriteFile("a.txt", "a\n").WriteFile("b.txt", "b\n");
+        _repository.Commit("Initial");
+        var time = new FakeTimeProvider();
+        await using var reader = ObjectReaders.Create(_runner, _repository.Path, time: time);
+        await reader.ReadAsync("HEAD:a.txt", Token);
+        await reader.GetInfoAsync("HEAD:a.txt", Token);
+
+        await reader.RetireAsync();
+        _runner.AllEndedAsync().IsCompleted.ShouldBeTrue();
+
+        (await reader.ReadAsync("HEAD:a.txt", Token)).ShouldNotBeNull();
+        (await reader.ReadAsync("HEAD:b.txt", Token)).ShouldNotBeNull();
+        _runner.StreamingRequests.Count.ShouldBe(3);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await _runner.AllEndedAsync().WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
+    [Fact]
     public async Task ReadAsync_CancelledRequestDoesNotBreakTheReader()
     {
         _repository.WriteFile("a.txt", "a\n");

@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Burl.Core.GitSettings;
 
 namespace Burl.Core.Git;
 
@@ -22,6 +23,12 @@ public static class WriteCommandPolicy
 
     /// <summary>The option that names it.</summary>
     public const string IndexOutput = "--index-output=";
+
+    /// <summary>A copy of a config file in Burl's own directory, on which a change is tried: this and a number that no other has.</summary>
+    public const string SettingsAsidePrefix = "burl-settings-";
+
+    /// <summary>The option that names it. git writes to no other config file.</summary>
+    public const string SettingsFile = "--file=";
 
     private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
     {
@@ -243,9 +250,14 @@ public static class WriteCommandPolicy
         ["clone"] = [new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 2)],
         ["init"] = [new(["--quiet"], TakesPaths: false, Values: 1)],
 
-        // Compare files only by size and modification time, in a repository that git of another system uses too. No other
-        // setting is written.
-        ["config"] = [new(["--local", "core.checkStat", "minimal"], TakesPaths: false)],
+        // Compare files only by size and modification time, in a repository that git of another system uses too. The settings
+        // that the user changes are written to a copy of the file, which then takes its place.
+        ["config"] =
+        [
+            new(["--local", "core.checkStat", "minimal"], TakesPaths: false),
+            new([], TakesPaths: false, Values: 2, WritesSettingAside: true),
+            new(["--unset"], TakesPaths: false, Values: 1, WritesSettingAside: true),
+        ],
 
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
@@ -276,12 +288,18 @@ public static class WriteCommandPolicy
         }
     }
 
-    /// <summary>Whether a full path is one of a file aside.</summary>
-    internal static bool IsIndexAside(string file) =>
+    /// <summary>Whether a full path is one of an index aside.</summary>
+    internal static bool IsIndexAside(string file) => IsAside(file, IndexAsidePrefix);
+
+    /// <summary>Whether an option names a copy of a config file.</summary>
+    internal static bool IsSettingsAside(string option) =>
+        option.StartsWith(SettingsFile, StringComparison.Ordinal) && IsAside(option[SettingsFile.Length..], SettingsAsidePrefix);
+
+    private static bool IsAside(string file, string prefix) =>
         Path.IsPathFullyQualified(file)
         && Path.GetFileName(file) is var name
-        && name.StartsWith(IndexAsidePrefix, StringComparison.Ordinal)
-        && Guid.TryParseExact(name[IndexAsidePrefix.Length..], "N", out _);
+        && name.StartsWith(prefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(name[prefix.Length..], "N", out _);
 
     /// <param name="Options">The options right after the subcommand, in this order.</param>
     /// <param name="TakesPaths">The options are followed by <see cref="PathArguments"/>, and standard input has the paths.</param>
@@ -299,8 +317,12 @@ public static class WriteCommandPolicy
     /// <param name="WritesIndexAside">
     /// The options come after <c>--index-output=&lt;file&gt;</c> with a full path to a file whose name begins with <see cref="IndexAsidePrefix"/>.
     /// </param>
+    /// <param name="WritesSettingAside">
+    /// The options come after <c>--file=&lt;file&gt;</c> with a full path to a file whose name begins with <see cref="SettingsAsidePrefix"/>, and
+    /// the first value is the key of one of the <see cref="EditableSettings"/>.
+    /// </param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false, bool WritesIndexAside = false)
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false, bool WritesIndexAside = false, bool WritesSettingAside = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -308,6 +330,16 @@ public static class WriteCommandPolicy
             if (WritesIndexAside)
             {
                 if (rest.Count == 0 || !rest[0].StartsWith(IndexOutput, StringComparison.Ordinal) || !IsIndexAside(rest[0][IndexOutput.Length..]))
+                {
+                    return false;
+                }
+
+                rest.RemoveAt(0);
+            }
+
+            if (WritesSettingAside)
+            {
+                if (rest.Count == 0 || !IsSettingsAside(rest[0]))
                 {
                     return false;
                 }
@@ -343,6 +375,11 @@ public static class WriteCommandPolicy
             }
 
             if (ValuesDifferInCase && (tail[0] == tail[1] || !string.Equals(tail[0], tail[1], StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            if (WritesSettingAside && !EditableSettings.Contains(tail[0]))
             {
                 return false;
             }

@@ -72,6 +72,110 @@ public sealed class RepositoryWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task RunOnUserConfigAsync_WaitsForTheWritesOfAllRepositories()
+    {
+        var filter = new SlowFilter(_repository, "sleep 1");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var write = BranchService.SwitchAsync(_writer, context, "topic", leftCommit: null, Token);
+        await filter.StartedAsync(Token);
+        var isWritten = await _writer.RunOnUserConfigAsync(_ => Task.FromResult(write.IsCompleted), Token);
+
+        isWritten.ShouldBeTrue();
+        await write;
+    }
+
+    [Fact]
+    public async Task RunOnUserConfigAsync_IsRefusedWhenAWriteTakesLong()
+    {
+        var filter = new SlowFilter(_repository, "sleep 1");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = CreateWriter(new GitOptions { RunningWritesWait = TimeSpan.FromMilliseconds(50) });
+        var isRun = false;
+
+        var write = BranchService.SwitchAsync(writer, context, "topic", leftCommit: null, Token);
+        await filter.StartedAsync(Token);
+        (await Should.ThrowAsync<RepositoryLockedException>(() => writer.RunOnUserConfigAsync(_ => Task.FromResult(isRun = true), Token))).Message.ShouldContain("still writing");
+        await write;
+
+        isRun.ShouldBeFalse();
+        await writer.RunOnUserConfigAsync(_ => Task.FromResult(isRun = true), Token);
+        isRun.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RunOnConfigAsync_IsRefusedWhenAWriteOfTheRepositoryTakesLong()
+    {
+        var filter = new SlowFilter(_repository, "sleep 1");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = CreateWriter(new GitOptions { RunningWritesWait = TimeSpan.FromMilliseconds(200) });
+        var isRun = false;
+
+        var write = BranchService.SwitchAsync(writer, context, "topic", leftCommit: null, Token);
+        await filter.StartedAsync(Token);
+        (await Should.ThrowAsync<RepositoryLockedException>(() => writer.RunOnConfigAsync(context, (_, _) => Task.FromResult(isRun = true), Token))).Message.ShouldContain("still writing");
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        await Should.ThrowAsync<OperationCanceledException>(() => writer.RunOnConfigAsync(context, (_, _) => Task.FromResult(isRun = true), caller.Token));
+        await write;
+
+        isRun.ShouldBeFalse();
+        await writer.RunOnConfigAsync(
+            context,
+            async (_, token) =>
+            {
+                await Task.Delay(400, token);
+                return isRun = true;
+            },
+            Token);
+        isRun.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RunOnUserConfigAsync_LetsNoWriteAndNoSaveStartMeanwhile()
+    {
+        _repository.WriteFile("a.txt", "a\n").Commit("Initial");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var end = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var change = _writer.RunOnUserConfigAsync(_ => end.Task, Token);
+        var second = _writer.RunOnUserConfigAsync(_ => Task.FromResult(end.Task.IsCompleted), Token);
+        var cancelled = _writer.RunOnRefsAsync(context, (_, _) => Task.CompletedTask, caller.Token);
+        await Task.Delay(100, Token);
+        await caller.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => cancelled);
+        var isWrittenAfterwards = false;
+        var write = _writer.RunOnRefsAsync(
+            context,
+            (_, _) =>
+            {
+                isWrittenAfterwards = end.Task.IsCompleted;
+                return Task.CompletedTask;
+            },
+            Token);
+        var save = _writer.RunOnFilesAsync(context, _ => Task.FromResult(end.Task.IsCompleted), Token);
+        await Task.Delay(200, Token);
+        end.SetResult(true);
+
+        await change;
+        await write;
+        isWrittenAfterwards.ShouldBeTrue();
+        (await save).ShouldBeTrue();
+        (await second).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CompleteAsync_LetsNoChangeOfTheSettingsStart()
+    {
+        await _writer.CompleteAsync();
+
+        var change = _writer.RunOnUserConfigAsync(_ => Task.FromResult(true), Token);
+        await Task.Delay(100, Token);
+
+        change.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task RunAsync_AWaitingWriteIsCancelledBeforeItStarts()
     {
         var filter = new SlowFilter(_repository, "sleep 1");

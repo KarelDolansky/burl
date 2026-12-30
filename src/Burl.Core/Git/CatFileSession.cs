@@ -8,13 +8,15 @@ namespace Burl.Core.Git;
 /// </summary>
 internal sealed class CatFileSession : IAsyncDisposable
 {
+    private static readonly TimeSpan RetiredIdleLimit = TimeSpan.FromSeconds(1);
+
     private readonly IGitRunner _runner;
     private readonly string _repositoryPath;
     private readonly bool _withContent;
     private readonly IOptions<GitOptions> _options;
-    private readonly TimeSpan _idleLimit;
     private readonly ITimer _idle;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private TimeSpan _idleLimit;
     private CatFileProcess? _process;
     private Task _ended = Task.CompletedTask;
     private bool _disposed;
@@ -81,6 +83,22 @@ internal sealed class CatFileSession : IAsyncDisposable
         finally
         {
             _idle.Change(_idleLimit, Timeout.InfiniteTimeSpan);
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Ends the process now, and lets the next one wait only a moment for another request.</summary>
+    public async Task RetireAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            _idleLimit = RetiredIdleLimit;
+            Replace(process => process.DisposeAsync().AsTask());
+            await _ended;
+        }
+        finally
+        {
             _gate.Release();
         }
     }

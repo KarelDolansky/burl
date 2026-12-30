@@ -22,6 +22,11 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
     private readonly Dictionary<string, SemaphoreSlim> _reopening = new(StringComparer.Ordinal);
     private readonly List<string> _order = [];
 
+    /// <summary>What <see cref="_age"/> was when a repository of this computer was opened.</summary>
+    private readonly Dictionary<string, int> _openedAt = new(StringComparer.Ordinal);
+
+    private int _age;
+
     /// <summary>
     /// A repository was opened again under the same id. Raised on the thread that opened it, before its caller goes on.
     /// </summary>
@@ -30,6 +35,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
     public async Task<OpenRepository> OpenAsync(string path, CancellationToken cancellationToken)
     {
+        var age = Volatile.Read(ref _age);
         var context = await opener.OpenAsync(path, cancellationToken);
         string existing;
         lock (_lock)
@@ -39,6 +45,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
                 var opened = new OpenRepository(NewId(), context);
                 _byId[opened.Id] = opened;
                 _reopening[opened.Id] = new SemaphoreSlim(1, 1);
+                _openedAt[opened.Id] = age;
                 _order.Add(opened.Id);
                 return opened;
             }
@@ -90,11 +97,15 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
     /// <exception cref="NotARepositoryException">The repository no longer exists; it stays open under its id.</exception>
     public async Task<RepositoryContext> GetCurrentAsync(string id, CancellationToken cancellationToken)
     {
-        var context = Get(id);
-        return await context.IsCurrentAsync(cancellationToken)
-            ? context
-            : await ReopenAsync(id, unlessCurrent: true, cancellationToken);
+        var (context, isCurrent) = await FindCurrentAsync(id, cancellationToken);
+        return isCurrent ? context : await ReopenAsync(id, unlessCurrent: true, cancellationToken);
     }
+
+    /// <summary>
+    /// Lets every repository of this computer be opened again before its next use: a setting for all repositories has changed that is
+    /// read when one is opened.
+    /// </summary>
+    public void ExpireLocal() => Interlocked.Increment(ref _age);
 
     /// <summary>Opens the repository again under the same id, for example after its trust changed.</summary>
     /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>, or it was closed meanwhile.</exception>
@@ -109,12 +120,13 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         {
             _byId.Remove(id, out removed);
             _reopening.Remove(id);
+            _openedAt.Remove(id);
             _order.Remove(id);
         }
 
         if (removed is not null)
         {
-            await removed.Context.DisposeAsync();
+            await removed.Context.RetireAsync();
         }
     }
 
@@ -126,6 +138,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
             all = [.. _byId.Values];
             _byId.Clear();
             _reopening.Clear();
+            _openedAt.Clear();
             _order.Clear();
         }
 
@@ -147,14 +160,15 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         await (turn ?? throw NotOpen(id)).WaitAsync(cancellationToken);
         try
         {
-            var previous = Get(id);
-            if (unlessCurrent && await previous.IsCurrentAsync(cancellationToken))
+            var (previous, isCurrent) = unlessCurrent ? await FindCurrentAsync(id, cancellationToken) : (Get(id), false);
+            if (isCurrent)
             {
                 return previous;
             }
 
+            var age = Volatile.Read(ref _age);
             var context = await opener.OpenAsync(previous.Location, cancellationToken);
-            await ReplaceAsync(id, previous, context);
+            await ReplaceAsync(id, previous, context, age);
             return context;
         }
         finally
@@ -163,7 +177,20 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         }
     }
 
-    private async Task ReplaceAsync(string id, RepositoryContext previous, RepositoryContext context)
+    private async Task<(RepositoryContext Context, bool IsCurrent)> FindCurrentAsync(string id, CancellationToken cancellationToken)
+    {
+        RepositoryContext context;
+        bool isExpired;
+        lock (_lock)
+        {
+            context = Get(id);
+            isExpired = !context.IsRemote && _openedAt[id] != Volatile.Read(ref _age);
+        }
+
+        return (context, !isExpired && await context.IsCurrentAsync(cancellationToken));
+    }
+
+    private async Task ReplaceAsync(string id, RepositoryContext previous, RepositoryContext context, int age)
     {
         if (!string.Equals(previous.Location, context.Location, ComparisonFor(previous)))
         {
@@ -179,6 +206,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
             if (isOpen)
             {
                 _byId[id] = reopened;
+                _openedAt[id] = age;
             }
         }
 
@@ -189,7 +217,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         }
 
         Reopened?.Invoke(this, new RepositoryReopenedEventArgs(reopened));
-        await previous.DisposeAsync();
+        await previous.RetireAsync();
     }
 
     private static bool SameLocation(RepositoryContext a, RepositoryContext b) =>

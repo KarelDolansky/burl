@@ -133,7 +133,7 @@ public static class ReadOnlyCommandPolicy
         var options = request.Arguments.Skip(1).Where(a => a.StartsWith('-')).ToList();
         var values = request.Arguments.Skip(1).Where(a => !a.StartsWith('-')).ToList();
 
-        var unknown = options.FirstOrDefault(o => !ConfigReadOptions.Contains(o));
+        var unknown = options.FirstOrDefault(o => !ConfigReadOptions.Contains(o) && !WriteCommandPolicy.IsSettingsAside(o));
         if (unknown is not null)
         {
             throw NotAllowed(request, $"config option '{unknown}' is not allowed");

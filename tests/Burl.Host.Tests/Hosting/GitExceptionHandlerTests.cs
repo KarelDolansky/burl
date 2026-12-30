@@ -2,6 +2,7 @@ using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.GitSettings;
 using Burl.Core.Operations;
 using Burl.Core.Refs;
 using Burl.Core.Remotes;
@@ -25,7 +26,6 @@ public sealed class GitExceptionHandlerTests
 
     public static TheoryData<Exception, int, string> Known => new()
     {
-        { new ObjectDisposedException(typeof(GitObjectReader).FullName), StatusCodes.Status409Conflict, "repository-closed" },
         { new UnauthorizedAccessException("Access to the path is denied."), StatusCodes.Status403Forbidden, "access-denied" },
         { new IOException("The disk is full."), StatusCodes.Status500InternalServerError, "file-access-failed" },
         { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },
@@ -48,6 +48,7 @@ public sealed class GitExceptionHandlerTests
         { new GitStoppedException("git switch ended."), StatusCodes.Status422UnprocessableEntity, "git-stopped" },
         { new DiskFullException(neededBytes: 2, freeBytes: 1), StatusCodes.Status409Conflict, "disk-full" },
         { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
+        { new SettingsNotPutBackException("Not checked.", "/config", "/copy", new IOException("No access.")), StatusCodes.Status409Conflict, "git-setting-not-checked" },
         { new ChangesPutAsideException("1234567", StashPlace.List, new GitTimeoutException("git merge did not finish.")), StatusCodes.Status409Conflict, "changes-put-aside" },
         { new StashNotDroppedException(new RepositoryLockedException("The list is locked.")), StatusCodes.Status409Conflict, "stash-not-dropped" },
         { new FetchOverwritesBranchesException("origin", "+refs/heads/*:refs/heads/*"), StatusCodes.Status409Conflict, "fetch-overwrites-branches" },

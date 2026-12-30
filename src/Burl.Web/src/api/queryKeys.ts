@@ -13,6 +13,9 @@ export const queryKeys = {
   /** What an inspection found, kept apart from `['repo', repoId]`: a repair is about the list that the user saw. */
   damage: (repoId: string) => ['damage', repoId] as const,
   repositoryCheck: (repoId: string) => ['repository-check', repoId] as const,
+  /** The settings of git as they hold in a repository, or for all repositories. */
+  gitSettings: (repoId: string | null) =>
+    repoId === null ? (['git-settings'] as const) : (['repo', repoId, 'git-settings'] as const),
   gitHubAccount: ['github-account'] as const,
   gitHubSignIn: ['github-sign-in'] as const,
   /** Data from github.com, kept apart from `['repo', repoId]` so repository changes do not refetch it. */

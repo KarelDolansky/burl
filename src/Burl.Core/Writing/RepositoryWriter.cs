@@ -27,6 +27,8 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     /// <summary>What is known of the objects, by the directory that the worktrees share.</summary>
     private readonly ConcurrentDictionary<string, LooseObjects> _objects = new(StringComparer.Ordinal);
 
+    private readonly SettingsHold _settings = new();
+
     /// <summary>
     /// Runs a local write. It is cancellable only until it starts: git stopped in the middle would leave its lock file
     /// and half of its changes behind, so <paramref name="write"/> gets a token that is never cancelled.
@@ -52,6 +54,31 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     /// <inheritdoc cref="RunAsync{T}"/>
     public Task RunOnRefsAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
         RunCoreAsync(repository, WithoutResult(write), WriteStart.OnRefs, cancellationToken, CancellationToken.None);
+
+    /// <summary>Runs a change of the repository's config, for which neither the index nor the files matter.</summary>
+    /// <inheritdoc cref="RunAsync{T}"/>
+    /// <exception cref="RepositoryLockedException">A write ran in the repository for longer than <see cref="GitOptions.RunningWritesWait"/>.</exception>
+    internal async Task<T> RunOnConfigAsync<T>(RepositoryContext repository, Func<IGitRunner, CancellationToken, Task<T>> change, CancellationToken cancellationToken)
+    {
+        var isStarted = false;
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(options.Value.RunningWritesWait);
+        try
+        {
+            return await RunCoreAsync(repository, ChangeAsync, WriteStart.OnRefs, patience.Token, CancellationToken.None);
+        }
+        catch (OperationCanceledException) when (!isStarted && !cancellationToken.IsCancellationRequested)
+        {
+            throw new RepositoryLockedException(
+                "Nothing was changed, because Burl is still writing in this repository, for example a pull or a commit with hooks. Try again when that has finished.");
+        }
+
+        Task<T> ChangeAsync(WriteSession session, CancellationToken token)
+        {
+            isStarted = true;
+            return change(RunnerOf(repository), token);
+        }
+    }
 
     /// <summary>Runs a local write that repairs the repository, so it starts also when the index is damaged.</summary>
     /// <inheritdoc cref="RunAsync{T}"/>
@@ -141,8 +168,24 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         using var files = HoldOf(repository);
         await files.TakeAsync(cancellationToken);
+        using var settings = await _settings.KeepAsync(cancellationToken);
         await IndexOf(repository).EnsureFreeAsync(cancellationToken);
         return await change(cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs a change of the settings for all repositories, while no write and no save runs in any of them. A fetch in the background
+    /// changes no files, so it goes on.
+    /// </summary>
+    /// <param name="change">The change; it gets a token that is never cancelled, because stopping it would leave a lock file behind.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    /// <exception cref="RepositoryLockedException">There were writes for longer than <see cref="GitOptions.RunningWritesWait"/>.</exception>
+    internal async Task<T> RunOnUserConfigAsync<T>(Func<CancellationToken, Task<T>> change, CancellationToken cancellationToken)
+    {
+        using var hold = await _settings.TryChangeAsync(options.Value.RunningWritesWait, cancellationToken)
+            ?? throw new RepositoryLockedException(
+                "Nothing was changed, because Burl is still writing in a repository, for example a pull or a commit with hooks, and git would take the new setting in the middle of it. Try again when that has finished.");
+        return await change(CancellationToken.None);
     }
 
     /// <summary>Whether a write or a save of this application is changing files of the working tree now.</summary>
@@ -153,13 +196,14 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     }
 
     /// <summary>
-    /// Waits for the running writes and saves and lets no other start in their repositories. For the end of the
+    /// Waits for the running writes, saves and changes of settings and lets no other start in their repositories. For the end of the
     /// application, once it takes no more requests.
     /// </summary>
     public async Task CompleteAsync()
     {
         await Task.WhenAll(_gates.Values.Select(gate => gate.Writes.WaitAsync()));
         await Task.WhenAll(_workingTrees.Values.Select(turn => turn.WaitAsync()));
+        await _settings.TryChangeAsync(Timeout.InfiniteTimeSpan, CancellationToken.None);
     }
 
     private async Task<T> RunCoreAsync<T>(
@@ -180,6 +224,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         T result;
         try
         {
+            using var settings = await _settings.KeepAsync(untilStarted);
             if (start != WriteStart.OnNetwork)
             {
                 await files.TakeAsync(untilStarted);
@@ -238,7 +283,10 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
 
     private WriteSession SessionOf(RepositoryContext repository, WorkingTreeHold? files) =>
-        new(repository, RunnerOf(repository), options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository), ObjectsOf(repository)) { WorkingTree = files };
+        new(repository, RunnerOf(repository), options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository), ObjectsOf(repository), PrepareAsync)
+        {
+            WorkingTree = files,
+        };
 
     private BoundedGitRunner RunnerOf(RepositoryContext repository) =>
         new(trust.BaseRunner, RepositorySearchEnd.Of(repository.CommandDirectory, repository.GitDirectory));

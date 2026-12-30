@@ -650,6 +650,184 @@
         }
       }
     },
+    "/api/git-settings": {
+      "get": {
+        "tags": [
+          "GitSettings"
+        ],
+        "description": "The settings of git for all repositories: those that Burl changes, and everything that git reads, without what looks like a secret.",
+        "operationId": "GetGitSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOverview"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "GitSettings"
+        ],
+        "description": "Changes settings in the user's config file. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take. 409 git-setting-not-changed when something else would change too, an included file overrides it, the file has the key more than once, or another program or a running write is in the way, and nothing is done. 409 git-setting-not-checked when git could not read the settings after the change and the earlier file could not come back; the message says where it is.",
+        "operationId": "ChangeGitSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeGitSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsChanged"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/git-settings/undo": {
+      "post": {
+        "tags": [
+          "GitSettings"
+        ],
+        "description": "Brings the user's config file back as it was before a change. 409 git-settings-not-undone when it has changed since or the earlier one is not kept any more, and nothing is done.",
+        "operationId": "UndoGitSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoGitSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/git-settings": {
+      "get": {
+        "tags": [
+          "GitSettings"
+        ],
+        "description": "The settings of git as they hold in the repository, and where each comes from.",
+        "operationId": "GetRepositoryGitSettings",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOverview"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "GitSettings"
+        ],
+        "description": "Changes settings in the config of the repository. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take. 409 git-setting-not-changed when something else would change too, an included file overrides it, the file has the key more than once, or another program or a running write is in the way, and nothing is done. 409 git-setting-not-checked when git could not read the settings after the change and the earlier file could not come back; the message says where it is. 409 writes-not-allowed and repository-locked like every write.",
+        "operationId": "ChangeRepositoryGitSettings",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeGitSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsChanged"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/git-settings/undo": {
+      "post": {
+        "tags": [
+          "GitSettings"
+        ],
+        "description": "Brings the config of the repository back as it was before a change. 409 git-settings-not-undone as for all repositories.",
+        "operationId": "UndoRepositoryGitSettings",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoGitSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/app-state/previous-tabs": {
       "get": {
         "tags": [
@@ -4770,6 +4948,21 @@
         },
         "description": "Numbers of changed paths, as the status list groups them."
       },
+      "ChangeGitSettingsRequest": {
+        "required": [
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            },
+            "description": "The settings with their new values."
+          }
+        }
+      },
       "ChangeListLayout": {
         "enum": [
           "Flat",
@@ -5764,6 +5957,79 @@
           }
         },
         "description": "The end of the current branch, from HEAD back to the commit asked for."
+      },
+      "EditableSettingName": {
+        "enum": [
+          "UserName",
+          "UserEmail",
+          "CommitGpgSign",
+          "TagGpgSign",
+          "GpgFormat",
+          "UserSigningKey",
+          "PullRebase",
+          "PullFf",
+          "RebaseAutoStash",
+          "FetchPrune",
+          "PushDefault",
+          "PushAutoSetupRemote",
+          "PushFollowTags",
+          "InitDefaultBranch",
+          "MergeConflictStyle",
+          "RerereEnabled",
+          "DiffAlgorithm",
+          "CoreAutoCrlf",
+          "CoreFsync",
+          "CoreLongPaths"
+        ],
+        "description": "The settings of git that Burl changes. None of them makes git run a program that the user did not install for it."
+      },
+      "EditableSettingState": {
+        "required": [
+          "name",
+          "key",
+          "choices",
+          "current",
+          "otherwise",
+          "isFromFile"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Names it in requests.",
+            "$ref": "#/components/schemas/EditableSettingName"
+          },
+          "key": {
+            "type": "string",
+            "description": "The key as git documents it."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The values to choose from; empty when any text is one."
+          },
+          "current": {
+            "description": "What holds.",
+            "$ref": "#/components/schemas/SettingValue"
+          },
+          "otherwise": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "What holds without the value in the file that Burl changes; `null` when that file does not have the setting.",
+                "$ref": "#/components/schemas/SettingValue"
+              }
+            ]
+          },
+          "isFromFile": {
+            "type": "boolean",
+            "description": "What holds comes from the file that Burl changes."
+          }
+        },
+        "description": "A setting that Burl changes."
       },
       "EditorInfo": {
         "required": [
@@ -7012,6 +7278,50 @@
             "description": "Selected added lines, numbered on the new side."
           }
         }
+      },
+      "ListedSetting": {
+        "required": [
+          "key",
+          "value",
+          "origin",
+          "file",
+          "isOverridden",
+          "runsProgram"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key as git lists it, without credentials."
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The value without credentials, and of a command only the program when the rest can have some; `null` when it is hidden as a whole."
+          },
+          "origin": {
+            "description": "Where it comes from.",
+            "$ref": "#/components/schemas/SettingOrigin"
+          },
+          "file": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The file that has it."
+          },
+          "isOverridden": {
+            "type": "boolean",
+            "description": "A later one of the same name holds instead."
+          },
+          "runsProgram": {
+            "type": "boolean",
+            "description": "It makes git run a program."
+          }
+        },
+        "description": "Any setting that git reads."
       },
       "LogPage": {
         "required": [
@@ -8496,6 +8806,120 @@
         },
         "description": "A named, coloured group of tabs in the title bar."
       },
+      "SettingChange": {
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "The setting.",
+            "$ref": "#/components/schemas/EditableSettingName"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The value; `null` takes the setting out of the file."
+          }
+        },
+        "description": "A new value of a setting."
+      },
+      "SettingOrigin": {
+        "enum": [
+          "Default",
+          "System",
+          "AllRepositories",
+          "Repository"
+        ],
+        "description": "Where a setting comes from."
+      },
+      "SettingValue": {
+        "required": [
+          "value",
+          "origin",
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The value; that of git when it is not set, and `null` when git has none either."
+          },
+          "origin": {
+            "description": "Where it comes from.",
+            "$ref": "#/components/schemas/SettingOrigin"
+          },
+          "file": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The file that has it."
+          }
+        }
+      },
+      "SettingsChanged": {
+        "required": [
+          "id",
+          "lostComments"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Names the change in the undo request; `null` when everything was as wanted already."
+          },
+          "lostComments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Comments behind the value, which git drops when it writes the line."
+          }
+        },
+        "description": "What a change did."
+      },
+      "SettingsOverview": {
+        "required": [
+          "file",
+          "editable",
+          "all"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The file that Burl changes; `null` when it changes none."
+          },
+          "editable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditableSettingState"
+            },
+            "description": "The settings that Burl changes."
+          },
+          "all": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedSetting"
+            },
+            "description": "Everything that git reads, in its order."
+          }
+        },
+        "description": "The settings of git, for all repositories or as they hold in one."
+      },
       "SettingsResponse": {
         "required": [
           "preferences",
@@ -9427,6 +9851,18 @@
           }
         }
       },
+      "UndoGitSettingsRequest": {
+        "required": [
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the change."
+          }
+        }
+      },
       "UndoRepairRequest": {
         "required": [
           "id"
@@ -9802,6 +10238,9 @@
     },
     {
       "name": "Settings"
+    },
+    {
+      "name": "GitSettings"
     },
     {
       "name": "App state"

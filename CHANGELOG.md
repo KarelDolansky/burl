@@ -2,6 +2,20 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.16.0] - 2026-12-30
+
+### Features
+
+- **settings:** Show the settings of git, for all repositories or for one, with the file that each comes from
+- **settings:** Change about twenty of them, such as name and e-mail, signing, pull and push, line endings and `core.fsync`, with Undo
+- **commit:** Ask for the name and e-mail when git does not know them
+
+### Bug fixes
+
+- **repositories:** Let a pull, commit or other write end properly when its repository is closed or opened again meanwhile
+- **pull:** Look at the settings of git again after the transfer, because another program may have changed them
+- **remotes:** Leave out the password also in URLs of other kinds than HTTP
+
 ## [1.15.0] - 2026-12-30
 
 ### Features

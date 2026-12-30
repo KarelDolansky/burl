@@ -2,6 +2,7 @@ using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.GitSettings;
 using Burl.Core.History;
 using Burl.Core.Processes;
 using Burl.Core.Repair;
@@ -40,6 +41,9 @@ internal static class GitServiceRegistration
         services.AddOptionsWithValidateOnStart<RepairOptions, RepairOptionsValidator>()
             .BindConfiguration("Burl:Repairs")
             .Configure<AppPaths>((options, paths) => options.Directory = paths.RepairDirectory);
+        services.AddOptionsWithValidateOnStart<SettingsBackupOptions, SettingsBackupOptionsValidator>()
+            .BindConfiguration("Burl:GitSettings")
+            .Configure<AppPaths>((options, paths) => options.Directory = paths.GitSettingsDirectory);
         services.AddOptionsWithValidateOnStart<BackgroundFetchOptions, BackgroundFetchOptionsValidator>()
             .BindConfiguration(BackgroundFetchOptions.SectionName);
         services.AddOptionsWithValidateOnStart<TrustStoreOptions, TrustStoreOptionsValidator>()
@@ -71,6 +75,8 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepairStore>();
         services.AddSingleton<RepairService>();
         services.AddSingleton<HeadRepair>();
+        services.AddSingleton<SettingsBackupStore>();
+        services.AddSingleton<GitSettingsService>();
         services.AddHostedService<BackupCleanup>();
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();

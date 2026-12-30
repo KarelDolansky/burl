@@ -155,8 +155,8 @@ for them (`SchemaReferenceIds`).
   all objects). After a power cut or a crash of the system a branch may then name a commit whose file is empty: git
   reports a corrupt repository, and does not write the object again, because a file of that name exists. So every
   write runs with `core.fsync=all` (`Durability`), which its hooks inherit; git before 2.36 gets
-  `core.fsyncObjectFiles=true`, which covers objects but no refs. A `core.fsync` or `core.fsyncMethod` of the user's
-  own stays. A commit takes about 20 ms instead of 6, a rebase of 50 commits 1.2 s instead of 0.2. Staging 5,000 files
+  `core.fsyncObjectFiles=true`, which covers objects but no refs. A `core.fsync` other than `all`, or a `core.fsyncMethod`, of the
+  user's own stays. A commit takes about 20 ms instead of 6, a rebase of 50 commits 1.2 s instead of 0.2. Staging 5,000 files
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
@@ -175,7 +175,7 @@ for them (`SchemaReferenceIds`).
   switch `HEAD` is only in memory, like the reflogs, `MERGE_HEAD` and the whole state of a stopped rebase. After a
   power failure an empty `HEAD` means a folder that is no repository, and an empty reflog a list without the last
   stash. So after each command Burl flushes those of these files that changed (`StateFiles`), at the same time: 4 ms
-  more for staging, 7 ms for a commit or a switch. With a `core.fsync` of the user's own it does not.
+  more for staging, 7 ms for a commit or a switch. With a `core.fsync` of the user's own other than `all` it does not.
 - **An operation with a damaged state does not go on.** git takes an empty file for an answer and reports success. A
   rebase whose list of commits is empty leaves out those that remain, a merge without its `MERGE_HEAD` becomes a
   commit with one parent, and with an empty `autostash` the changes put aside do not come back, not even after an
@@ -348,8 +348,8 @@ for them (`SchemaReferenceIds`).
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
-  git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
-  identity itself and never passes `--no-verify`.
+  git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`, whose
+  message offers to set them (see [Git settings](#git-settings)). Burl never makes an identity up and never passes `--no-verify`.
 - **Amending** names the commit it replaces, and the host refuses when HEAD is another one by then (409 `head-moved`,
   as for undo, reset and "Edit history"). The choice belongs to that commit: it stays when the view is left, and is
   given up, with the message it filled in, when another commit becomes the last one.
@@ -902,6 +902,52 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   and is removed when it is cancelled or takes too long. One repository is created in a folder at a time, and closing Burl
   waits for that clean-up. Credentials in a URL are left out of the log.
 - **The start page opens what was created** like any other folder, with the usual question about trust.
+
+## Git settings
+
+The page `/git-settings` shows and changes the user's git config, or with `?repo=` what holds in an open repository
+(`GitSettingsService`, `/api/git-settings` and `/api/repos/{id}/git-settings`).
+
+- **An allowlist says what Burl writes** (`EditableSettings`). A setting is on it only when none of its values names a program or
+  makes git read the repository in another way. With signing git runs the gpg or ssh-keygen that is installed. `core.bare`,
+  `core.ignoreCase`, `extensions.*`, aliases, hooks, editors and credential helpers are shown only. Every version of git gets just
+  the settings and values that it knows, because an older one ends with an error at some of the newer ones.
+- **git edits the file, but a copy of it.** `git config --file=<copy>` changes one key in Burl's state directory, and the settings of
+  the copy are compared with those of before: the same keys and values in the same order, except for the one. Only then does the
+  content of the copy take the place of the file, under `<file>.lock` like git does it and with the rights of the file. Its symbolic
+  links stay. After that git lists everything it reads once more, and when anything is different from what was predicted
+  (`SettingsPrediction`), the earlier file comes back. When it cannot come back, the error names the copy that Burl has kept (409
+  `git-setting-not-checked`).
+- **A change for all repositories and the writes in any of them do not mix.** A write reads the settings once, checks with them
+  what git is going to do, and git reads them again for each command: with `core.autocrlf` changed during a pull, git converted
+  a binary file that the check had let through. So the change waits up to 5 seconds until no write and no save runs, and is
+  refused when there is one all the time. While it changes the file, none starts (`SettingsHold`). Another program can still
+  change the file at any time; a pull therefore reads the config again after the transfer, before it looks at the files.
+- **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last
+  value holds. When a later file has the setting, nothing is written and the message names that file (409
+  `git-setting-not-changed`), also when the value is in the changed file already. So does a key with several values in one
+  file, a file that only another user may write, one that has changed in the meantime, and one that git could not read any more
+  after the change.
+- **Some settings hold only where nothing stronger is set.** git takes `branch.<name>.rebase` instead of `pull.rebase`, and
+  `remote.<name>.prune` instead of `fetch.prune`. The change is made, and the row names those that count more (`strongerThan`).
+- **Undo brings the file back byte for byte**, only while it is exactly what Burl has written (409 `git-settings-not-undone`). The
+  earlier files stay in the state directory for 30 days, readable for the user alone, since a config can contain passwords.
+- **git drops a comment on the line that it changes.** The notice after the change shows it, and Undo brings it back.
+- **The user's file is the one of `git config --global`:** `GIT_CONFIG_GLOBAL` (git 2.32), `~/.gitconfig`, or the one in
+  `XDG_CONFIG_HOME` when only that exists (`UserConfigFile`). On Windows the home directory is looked for in the order of Git for
+  Windows, and `%APPDATA%\Git\config` comes before the one in `~/.config`.
+- **What can be a secret is not shown** (`SettingsSecrets`). The host leaves out logins in front of the name of a server, values of
+  keys such as `http.extraHeader` or `*.pass`, and values that look like a login or a token. Of a command it shows only the program,
+  unless the rest is one of a few usual words, because a password can be any of its arguments. Programs may keep a password under
+  a name that nobody can know, so the list hides too much rather than too little, but it is no proof that a config has no secrets.
+- **`core.fsync` has one value to choose, `all`.** Without it git in a terminal does not wait until the refs and the index are on the
+  disk. Burl's own commands do that by themselves while the setting is not there, and keep to it when it is.
+- **A new value is written with Save.** To choose it in a list or to leave a field writes nothing, unlike in Burl's own settings,
+  because git in other programs follows it at once.
+- **Open repositories follow.** The user's config is not watched. A new `diff.algorithm` for all repositories makes the registry open
+  the local ones again before their next use; the other settings are read by the commands that need them. A write or a read that
+  has begun goes on with the repository as it was opened before, also when its tab is closed.
+- **A repository on a server** is shown with the settings of the server, and Burl changes none of them.
 
 ## Remote repositories over SSH
 
@@ -1825,8 +1871,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
 a browser and prints the start URL with the session token, which the test opens. Each test gets a copy of the fixture
 repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirectory` and
-`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings, and sets
-`Burl__GitHub__Enabled=false`, so it never reads the GitHub CLI's or the keyring's sign-in. After a test the
+`Burl__Paths__StateDirectory` at a temp directory and `GIT_CONFIG_GLOBAL` at a file in it, so it never touches the
+settings of the user or of their git, and sets `Burl__GitHub__Enabled=false`, so it never reads the GitHub CLI's or the keyring's sign-in. After a test the
 fixture closes the open repositories through the API (ending their git processes), terminates Burl and waits for
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
 Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and

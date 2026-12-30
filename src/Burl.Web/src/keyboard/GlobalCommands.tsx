@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useMatch, useNavigate } from 'react-router';
+import { gitSettingsPath } from '../gitSettings/gitSettingsPath';
 import { startState } from '../shell/startRequest';
 import { useCheckForUpdates } from '../shell/useUpdateCheck';
 import { useCommand } from './useCommand';
@@ -7,6 +8,7 @@ import { useCommand } from './useCommand';
 /** Handlers of the commands that work everywhere in the window: navigation, refresh, open, settings and updates. */
 export function GlobalCommands() {
   const navigate = useNavigate();
+  const active = useMatch('/repo/:repoId/*')?.params.repoId ?? null;
   const queryClient = useQueryClient();
   const { check } = useCheckForUpdates();
   useCommand('navigation.back', () => {
@@ -29,6 +31,9 @@ export function GlobalCommands() {
   });
   useCommand('app.settings', () => {
     void navigate('/settings');
+  });
+  useCommand('app.gitSettings', () => {
+    void navigate(gitSettingsPath(active));
   });
   useCommand('app.checkForUpdates', check);
   return null;

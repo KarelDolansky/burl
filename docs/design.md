@@ -256,6 +256,13 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   that turns into a recording field with an `--accent` border, and "Reset" (`--accent` link) when changed. A
   conflict is an alert on `--mod-bg` under the row's combinations, with Replace (focused) and Cancel; a row whose
   combination another command shares says so in `--del-strong`.
+- **Git settings** (`--bg`, centred column up to 896 px): the title with a two-part switch for all repositories or this one
+  (chosen part `--select`), a search field and the notice with Undo (`--panel-2`) stay in place above the scrolling groups. A
+  group is a box (`--panel`, 1 px `--border`) with a weight 600 heading and rows of three columns: label with the key below
+  (monospace, `--muted`), control, origin. The origin is a chip (fully rounded, 1 px `--border`, `--select` for the repository) with
+  the file, "instead of …" and "Remove" (`--accent`); Save (`--accent`) and Cancel take its place while the value is edited. Hints
+  are `--muted` below the row, the one about power failures on `--mod-bg`. In the list of all settings a replaced value is struck
+  through, and what is hidden or runs a command says so in `--status-pending`.
 - **Notice bar** (full width under the title bar or the toolbar, `--fs-small`, bottom border): a sentence, then
   small buttons (`--bg`, 1 px `--border`). The update offer uses `--panel-2`; a file changed on disk `--mod-bg`; a
   deleted file or a failed update `--del-bg`.

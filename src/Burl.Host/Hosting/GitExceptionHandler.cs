@@ -3,6 +3,7 @@ using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.GitSettings;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Refs;
@@ -130,6 +131,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepairOutdatedException => Problem(StatusCodes.Status409Conflict, "repair-outdated", "Something else is damaged now", exception.Message),
             RepairNotFoundException => Problem(StatusCodes.Status404NotFound, "repair-not-found", "Nothing to undo", exception.Message),
             RepairUndoConflictException => Problem(StatusCodes.Status409Conflict, "repair-undo-conflict", "Repository used since", exception.Message),
+            SettingNotChangedException => Problem(StatusCodes.Status409Conflict, "git-setting-not-changed", "Setting not changed", exception.Message),
+            SettingsNotPutBackException => Problem(StatusCodes.Status409Conflict, "git-setting-not-checked", "Changed, but not checked", exception.Message),
+            SettingsUndoException => Problem(StatusCodes.Status409Conflict, "git-settings-not-undone", "Change not undone", exception.Message),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),
@@ -275,8 +279,6 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             GitHubUnreachableException => Problem(StatusCodes.Status502BadGateway, "github-unreachable", "GitHub unreachable", exception.Message),
             GitHubQueryException => Problem(StatusCodes.Status502BadGateway, "github-query-failed", "GitHub query failed", exception.Message),
             ArgumentException argument => Problem(StatusCodes.Status400BadRequest, "invalid-argument", "Invalid request", argument.Explanation()),
-            ObjectDisposedException disposed when disposed.ObjectName == typeof(GitObjectReader).FullName =>
-                Problem(StatusCodes.Status409Conflict, "repository-closed", "Repository closed", "The repository was closed or opened again while it was read."),
             UnauthorizedAccessException => Problem(StatusCodes.Status403Forbidden, "access-denied", "Access denied", exception.Message),
             DriveNotRespondingException => Problem(StatusCodes.Status503ServiceUnavailable, "drive-not-responding", "Drive not responding", exception.Message),
             IOException and not BadHttpRequestException =>

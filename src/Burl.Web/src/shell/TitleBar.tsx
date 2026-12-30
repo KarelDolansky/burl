@@ -9,6 +9,7 @@ import { useRepositoryStates } from '../app/useRepositoryState';
 import { usePreferences } from '../app/usePreferences';
 import { repositoryTitle } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
+import { gitSettingsPath } from '../gitSettings/gitSettingsPath';
 import { CommandHandler } from '../keyboard/CommandHandler';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { useDirtyPaths, useEditBuffers } from '../edit/useEditBuffers';
@@ -306,6 +307,12 @@ export function TitleBar() {
               },
             },
           ]),
+      {
+        label: 'Git settings',
+        onSelect: () => {
+          void navigate(gitSettingsPath(repository.id));
+        },
+      },
       {
         label: 'Close',
         onSelect: () => {

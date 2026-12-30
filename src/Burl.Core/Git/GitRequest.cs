@@ -24,8 +24,8 @@ public sealed record GitRequest
 
     /// <summary>
     /// The request changes the repository: it is checked against <see cref="WriteCommandPolicy"/> instead of
-    /// <see cref="ReadOnlyCommandPolicy"/>. Only <see cref="Writing.WriteSession"/> and
-    /// <see cref="Writing.RepositoryCreator"/> set it.
+    /// <see cref="ReadOnlyCommandPolicy"/>. Only <see cref="Writing.WriteSession"/>,
+    /// <see cref="Writing.RepositoryCreator"/> and <see cref="GitSettings.SettingsTrial"/> set it.
     /// </summary>
     public bool Writes { get; init; }
 

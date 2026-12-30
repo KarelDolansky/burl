@@ -34,7 +34,7 @@ public sealed record RepositoryContext(
 {
     /// <summary>
     /// The <c>diff.algorithm</c> when the repository was opened. The user's own config is not watched, so it can have
-    /// changed since; on a server it is, and the repository is opened again.
+    /// changed since, unless Burl changed it; on a server it is, and the repository is opened again.
     /// </summary>
     public string DiffAlgorithm { get; init; } = DiffService.DefaultAlgorithm;
 
@@ -80,6 +80,9 @@ public sealed record RepositoryContext(
 
     /// <summary>Whether this still describes the repository; if not, it has to be opened again.</summary>
     public Task<bool> IsCurrentAsync(CancellationToken cancellationToken) => Stamp.IsCurrentAsync(Runner, CommandDirectory, cancellationToken);
+
+    /// <summary>For a repository that was closed or opened again: a write or a read that has begun with this one comes to its end.</summary>
+    public Task RetireAsync() => Objects.RetireAsync();
 
     public ValueTask DisposeAsync() => Objects.DisposeAsync();
 }

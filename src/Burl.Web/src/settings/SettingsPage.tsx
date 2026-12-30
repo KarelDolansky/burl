@@ -1,7 +1,9 @@
 import { useNavigate } from 'react-router';
+import { gitSettingsPath } from '../gitSettings/gitSettingsPath';
 import { AppVersion } from '../shell/AppVersion';
 import { CloseIcon } from '../ui/icons';
 import { EditorSettingsForm } from './EditorSettingsForm';
+import { settingsButtonClass, SettingsSection } from './fields';
 import { GitHubSettings } from './GitHubSettings';
 import { PreferenceSettings } from './PreferenceSettings';
 import { RecentSettings } from './RecentSettings';
@@ -37,9 +39,33 @@ export function SettingsPage() {
         <WindowSettings />
         <EditorSettingsForm />
         <RecentSettings />
+        <GitSection />
         <GitHubSettings />
         <ShortcutSettings />
       </div>
     </main>
+  );
+}
+
+function GitSection() {
+  const navigate = useNavigate();
+  return (
+    <SettingsSection title="Git">
+      <p className="text-small text-muted">
+        Your name and e-mail, signing, pulling, line endings and everything else in the config files of git,
+        for all repositories or for one.
+      </p>
+      <div>
+        <button
+          type="button"
+          className={settingsButtonClass}
+          onClick={() => {
+            void navigate(gitSettingsPath(null));
+          }}
+        >
+          Git settings…
+        </button>
+      </div>
+    </SettingsSection>
   );
 }

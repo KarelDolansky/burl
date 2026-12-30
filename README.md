@@ -71,6 +71,11 @@ working changes, diffs, history with a graph, branches, blame and file history.
   size of the UI, code font and size, diff viewer defaults,
   annotate columns, the external editor with a test, recent repositories, update checks. The window comes back to its
   monitor, size and position; on Wayland turn on **Remember the monitor** for that.
+- **Git settings:** name and e-mail, signing, pull and push, conflicts, line endings and protection against power failures,
+  for all your repositories or for one, with the file that each value comes from. Everything else in your git config is
+  shown, without what looks like a password or a token. Burl changes only what you save, keeps the earlier file for 30 days
+  and can undo the change. Open **Git settings** from Settings, the command palette or the menu of a tab. When git does not
+  know who you are, a commit asks for your name and e-mail.
 - **Untrusted repositories** open restricted until you trust them.
 
 <table>
@@ -101,7 +106,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
 </table>
 
 Burl changes a repository only when you ask it to: staging, committing, branches, merging and rebasing, stashes,
-syncing with remotes and saving a file you edit in the diff viewer. Repositories whose hooks or settings could
+syncing with remotes, changing a git setting and saving a file you edit in the diff viewer. Repositories whose hooks or settings could
 make git run programs are changed only after you trust them.
 
 ## Install

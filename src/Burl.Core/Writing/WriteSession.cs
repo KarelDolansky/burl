@@ -40,12 +40,26 @@ public sealed class WriteSession
     private readonly RepositoryContext _repository;
     private readonly IGitRunner _runner;
     private readonly IndexLock _index;
+    private readonly Func<WriteSession, CancellationToken, Task> _prepare;
 
-    internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index, LooseObjects objects)
+    /// <param name="repository">The repository.</param>
+    /// <param name="runner">Runs git without the read overrides.</param>
+    /// <param name="freeSpace">The free space of the disk; null when it does not matter.</param>
+    /// <param name="index">The index of the working tree.</param>
+    /// <param name="objects">The objects that are in no pack.</param>
+    /// <param name="prepare">Reads the config as it is now, for the properties of the session that come from it.</param>
+    internal WriteSession(
+        RepositoryContext repository,
+        IGitRunner runner,
+        IFreeSpace? freeSpace,
+        IndexLock index,
+        LooseObjects objects,
+        Func<WriteSession, CancellationToken, Task> prepare)
     {
         _repository = repository;
         _runner = runner;
         _index = index;
+        _prepare = prepare;
         Objects = objects;
         Space = new DiskSpace(repository, freeSpace);
     }
@@ -249,13 +263,15 @@ public sealed class WriteSession
             : throw new ArgumentException($"git {arguments[0]} may change the repository.", nameof(arguments));
 
     /// <summary>
-    /// Waits for a save that runs and lets no other start until the write ends. A network write calls it before it looks
-    /// at the files it is going to change; other writes have it from their start.
+    /// Waits for a save that runs, lets no other start until the write ends, and reads the config again: another program may have
+    /// changed it during the transfer. A network write calls it before it looks at the files it is going to change; other writes have
+    /// it from their start.
     /// </summary>
+    /// <exception cref="WritesNotAllowedException">The repository defines programs by now and is not trusted.</exception>
     internal async Task HoldWorkingTreeAsync(CancellationToken cancellationToken)
     {
         await TakeWorkingTreeAsync(cancellationToken);
-        await BeginAsync(cancellationToken);
+        await Task.WhenAll(_prepare(this, cancellationToken), BeginAsync(cancellationToken));
     }
 
     /// <summary>

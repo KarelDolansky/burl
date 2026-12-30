@@ -1,9 +1,11 @@
 import { ApiError } from '../api/problem';
+import { IdentityAction } from '../gitSettings/IdentityAction';
 import { RepairAction } from '../repair/RepairAction';
 
 /**
  * Shows a failed call. git failures show the command and its stderr; dubious ownership shows the
- * `safe.directory` command for the user to run (Burl never runs it). Damage of the repository offers its repair.
+ * `safe.directory` command for the user to run (Burl never runs it). Damage of the repository offers its repair, and a missing
+ * name or e-mail the dialog that sets it.
  */
 export function ErrorMessage({ error }: { error: Error }) {
   const problem = error instanceof ApiError ? error.problem : undefined;
@@ -45,6 +47,7 @@ export function ErrorMessage({ error }: { error: Error }) {
         </>
       )}
       {error instanceof ApiError && <RepairAction error={error} />}
+      {error instanceof ApiError && error.kind === 'identity-missing' && <IdentityAction />}
     </div>
   );
 }

@@ -36,7 +36,8 @@ internal sealed record Durability(
     /// <param name="flushesAsAWhole">The file system of the objects can be flushed as a whole (<see cref="DiskFlush.CanFlushAsAWhole"/>).</param>
     public static Durability Of(IReadOnlyList<ConfigEntry> config, GitCapabilities capabilities, bool flushesAsAWhole)
     {
-        if (config.Any(entry => entry.Key is "core.fsync" or "core.fsyncmethod" || (entry.Key == "core.fsyncobjectfiles" && !RepositoryConfig.IsTrue(entry.Value))))
+        if (config.Any(entry => entry.Key == "core.fsyncmethod" || (entry.Key == "core.fsyncobjectfiles" && !RepositoryConfig.IsTrue(entry.Value)))
+            || (config.LastOrDefault(entry => entry.Key == Everything.Key) is { } chosen && chosen.Value != Everything.Value))
         {
             return AsConfigured;
         }

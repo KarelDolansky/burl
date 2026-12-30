@@ -4,6 +4,7 @@ import { ChangesView } from '../changes/ChangesView';
 import { CompareView } from '../compare/CompareView';
 import { DifftoolPage } from '../difftool/DifftoolPage';
 import { FilesView } from '../files/FilesView';
+import { GitSettingsPage } from '../gitSettings/GitSettingsPage';
 import { HistoryView } from '../history/HistoryView';
 import { PullRequestsView } from '../pullRequests/PullRequestsView';
 import { SettingsPage } from '../settings/SettingsPage';
@@ -20,6 +21,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <StartPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'git-settings', element: <GitSettingsPage /> },
       {
         path: 'repo/:repoId',
         element: <Workspace />,
