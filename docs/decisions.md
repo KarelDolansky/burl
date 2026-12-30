@@ -917,15 +917,15 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
   content of the copy take the place of the file, under `<file>.lock` like git does it and with the rights of the file. Its symbolic
   links stay. After that git lists everything it reads once more, and when anything is different from what was predicted
   (`SettingsPrediction`), the earlier file comes back.
-- **A change for all repositories and the writes in any of them do not mix.** A write reads the settings once, checks with them what
-  git is going to do, and git reads them again for each command: with `core.autocrlf` changed during a pull, git converted a binary
-  file that the check had let through. So the change waits up to 5 seconds until no write and no save runs, and is refused when
-  there is one all the time. While it changes the file, none starts (`SettingsHold`). Another program can still change the file at any time; a pull
-  therefore reads the config again after the transfer, before it looks at the files.
-- **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last value
-  holds. When a later file has the setting, nothing is written and the message names that file (409 `git-setting-not-changed`), also
-  when the value is in the changed file already. So
-  does a key with several values in one file, a file that only another user may write, and one that has changed in the meantime.
+- **A change for all repositories and the writes in any of them do not mix.** A write reads the settings once, checks with them
+  what git is going to do, and git reads them again for each command: with `core.autocrlf` changed during a pull, git converted
+  a binary file that the check had let through. So the change waits up to 5 seconds until no write and no save runs, and is
+  refused when there is one all the time. While it changes the file, none starts (`SettingsHold`). Another program can still
+  change the file at any time; a pull therefore reads the config again after the transfer, before it looks at the files.
+- **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last
+  value holds. When a later file has the setting, nothing is written and the message names that file (409
+  `git-setting-not-changed`), also when the value is in the changed file already. So does a key with several values in one
+  file, a file that only another user may write, and one that has changed in the meantime.
 - **Undo brings the file back byte for byte**, only while it is exactly what Burl has written (409 `git-settings-not-undone`). The
   earlier files stay in the state directory for 30 days, readable for the user alone, since a config can contain passwords.
 - **git drops a comment on the line that it changes.** The notice after the change shows it, and Undo brings it back.
