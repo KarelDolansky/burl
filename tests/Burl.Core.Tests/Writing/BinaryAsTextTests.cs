@@ -315,6 +315,26 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    /// <summary>Contents that are not read into memory are looked at too.</summary>
+    [Fact]
+    public async Task ABigFileThatWouldComeBackDamaged_IsNamed()
+    {
+        byte[] big = [0, .. Enumerable.Repeat((byte)'a', 200_000), 0x0A, 1];
+        StopWithImageAside("rebase", big);
+        _repository.Git("config", "core.autocrlf", "true");
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path, gitOptions: new GitOptions { MaxObjectBytes = 1000 });
+
+        var failure = await Should.ThrowAsync<BinaryAsTextException>(() => EndAsync("abort", repository));
+
+        failure.Damage.ShouldBe(BinaryDamage.Prevented);
+        failure.Paths.ShouldBe(["logo.png"]);
+
+        _repository.Git("config", "core.autocrlf", "false");
+        await EndAsync("abort", repository);
+
+        Read("logo.png").ShouldBe(big);
+    }
+
     [Theory]
     [MemberData(nameof(Steps))]
     public async Task AStepWithTheSettingsFromBefore_BringsTheChangesBack(string operation, string step)
@@ -406,7 +426,7 @@ public sealed class BinaryAsTextTests : IDisposable
     /// Stops at a conflict, resolved now, while the changes of <c>logo.png</c> are put aside. <c>.gitattributes</c> calls the file text,
     /// but the settings leave line feeds alone.
     /// </summary>
-    private void StopWithImageAside(string operation)
+    private void StopWithImageAside(string operation, byte[]? image = null)
     {
         _repository.Git("config", "core.autocrlf", "false");
         _repository.Git("config", "core.eol", "lf");
@@ -414,7 +434,7 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("switch", "--quiet", "topic");
         _repository.WriteFile("a.txt", "theirs\n").Commit("Theirs");
         _repository.Git("switch", "--quiet", "main");
-        _repository.WriteFile("logo.png", Feeds);
+        _repository.WriteFile("logo.png", image ?? Feeds);
         var command = operation.Split(' ');
         _repository.TryGit(["-c", $"{command[0]}.autoStash=true", .. command, "topic"]).ExitCode.ShouldBe(1);
         Read("logo.png").ShouldBe([0]);

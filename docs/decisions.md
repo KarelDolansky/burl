@@ -466,7 +466,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
   settings in a pull. git also ends with success when it could not apply the changes, for example because a hook changed
   the same file, and leaves them in the list with one line on its standard error. Burl reads that line too (409
-  `changes-put-aside`), but not when the changes are back with conflicts, which the status shows.
+  `changes-put-aside`), but not when the changes are back with conflicts, which the status shows. Changes that are back can
+  have other line endings than before, see "Binary files that `.gitattributes` calls text".
 - **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
   resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
   fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
@@ -641,7 +642,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   when it was made, for example on another branch. A binary file whose line feeds git converted then keeps the stash in the
   list, also after a pop (409 `binary-as-text` again); one that git merged is not damaged. A
   new `.gitattributes` that goes into the stash comes back last, so the others have to be safe without it as well. The
-  messages say which line to add: `*.png -text`. A file is binary when git's own rule for
+  messages say which line to add: `*.png -text`. The changes that git puts aside itself come back with the attributes and
+  settings of that moment, for example with those of the pulled commits, and git deletes its copy then. So Burl checks the
+  changed files with the attributes of the commit that git goes to, and before continue, skip, abort and the commit that
+  ends a merge the contents that are put aside. git before 2.43 cannot read the attributes of a commit, so those in the
+  folder count there. What nobody can know before, for example what a hook, a merge or another program writes into
+  `.gitattributes`, is found when git says `Applied autostash`: Burl compares the files with the stash, and when git has
+  converted one, it adds the stash to the list and says so (409 `binary-as-text`). The line for these cases goes into
+  `.git/info/attributes`, because that counts more than every `.gitattributes` that git may check out. A file is binary when git's own rule for
   `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
   endings. The changed files are read first, and `check-attr` runs only when one of them is binary. Staging starts from
   git's warnings and costs nothing without them; where `core.safecrlf=false` hides them, Burl turns them on for the
