@@ -2,7 +2,7 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [1.16.0] - 2026-12-31
+## [1.16.0] - 2026-12-30
 
 ### Features
 
