@@ -55,6 +55,13 @@ export function IdentityDialog({
     (firstField.current ?? cancel.current)?.focus();
   }, [isReady]);
 
+  useEffect(() => {
+    // What had the focus was disabled during the write, and the keys of the dialog need it inside.
+    if (!isBusy && (document.activeElement === null || document.activeElement === document.body)) {
+      (firstField.current ?? cancel.current)?.focus();
+    }
+  }, [isBusy]);
+
   const checkWhatHolds = async () => {
     setIsChecking(true);
     const { data, isError } = await settings.refetch();

@@ -15,12 +15,15 @@ export interface LastChange {
 export function ChangeNotice({
   last: { change, lostComments },
   pending,
+  isUndoing,
   error,
   onUndo,
   onDismiss,
 }: {
   last: LastChange;
+  /** Some change is being written. */
   pending: boolean;
+  isUndoing: boolean;
   error: Error | null;
   onUndo: () => void;
   onDismiss: () => void;
@@ -30,6 +33,7 @@ export function ChangeNotice({
     <div className="w-full max-w-4xl px-6 pb-3">
       <section
         aria-label="Changed"
+        aria-busy={isUndoing}
         className="flex flex-col gap-2 rounded-ui border border-border bg-panel-2 px-2.5 py-1.5 text-small"
       >
         <div className="flex items-start gap-2">
@@ -47,7 +51,7 @@ export function ChangeNotice({
             )}
           </div>
           <button type="button" className={settingsButtonClass} disabled={pending} onClick={onUndo}>
-            Undo
+            {isUndoing ? 'Undoing…' : 'Undo'}
           </button>
           <button type="button" className={settingsButtonClass} disabled={pending} onClick={onDismiss}>
             Dismiss

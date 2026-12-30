@@ -335,6 +335,8 @@ describe('GitSettingsPage', () => {
     await waitFor(() => {
       expect(all.disabled).toBe(true);
     });
+    expect(row.getByRole('button', { name: 'Saving…' })).toBeTruthy();
+    expect(screen.getByRole('form', { name: 'Name' }).getAttribute('aria-busy')).toBe('true');
 
     answer?.();
     await screen.findByRole('region', { name: 'Changed' });
@@ -408,6 +410,8 @@ describe('GitSettingsPage', () => {
 
     await screen.findByRole('region', { name: 'Changed' });
     expect(calls.filter((call) => call === 'POST /api/repos/orchard/git-settings')).toHaveLength(2);
+    expect(row.getByLabelText<HTMLInputElement>('Name').value).toBe('Alex');
+    expect(row.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -446,6 +450,57 @@ describe('GitSettingsPage', () => {
 
     fireEvent.change(search, { target: { value: 'pears' } });
     expect(screen.getByText('No setting has “pears”.')).toBeTruthy();
+  });
+
+  it('keeps a value that is not saved while the search hides its setting', async () => {
+    const { changes } = setup({
+      overview: {
+        file: userFile,
+        editable: [name(ofUser('Alex'), ofGit(null)), prune(ofGit('false'), null)],
+        all: [],
+      },
+    });
+    const row = within(await rowOf('Name'));
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: 'Robin' } });
+    const search = screen.getByLabelText('Search the settings');
+
+    fireEvent.change(search, { target: { value: 'server forget' } });
+    expect(screen.queryByRole('form', { name: 'Name' })).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+
+    expect(within(await rowOf('Name')).getByLabelText<HTMLInputElement>('Name').value).toBe('Robin');
+    expect(changes).toEqual([]);
+  });
+
+  it('names the settings that count more where they apply', async () => {
+    const remotes = ['apple', 'pear', 'plum', 'quince', 'rowan'].map((remote) =>
+      listed(`remote.${remote}.prune`, 'false', { isOverridden: remote === 'apple' }),
+    );
+    setup({
+      overview: {
+        file: userFile,
+        editable: [name(ofUser('Alex'), ofGit(null)), prune(ofUser('true'), ofGit('false'))],
+        all: [listed('fetch.prune', 'true'), listed('remote.pear.url', '/work/pear'), ...remotes],
+      },
+    });
+    const row = await rowOf('Forget branches deleted on the server');
+
+    expect(row.textContent).toContain(
+      'Counts more where it applies: remote.pear.prune = false, remote.plum.prune = false, remote.quince.prune = false and 1 more',
+    );
+    const described = within(row).getByRole('combobox').getAttribute('aria-describedby');
+    expect(document.getElementById(described ?? '')?.textContent).toContain('remote.pear.prune');
+    expect((await rowOf('Name')).textContent).not.toContain('Counts more');
+  });
+
+  it('shows the settings for all repositories although the open ones cannot be read', async () => {
+    setup({
+      overview: { file: userFile, editable: [name(ofUser('Alex'), ofGit(null))], all: [] },
+      handlers: { 'GET /api/repos': () => problem(500, 'unexpected', 'Something went wrong.') },
+    });
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Something went wrong.');
+    expect(within(await rowOf('Name')).getByLabelText<HTMLInputElement>('Name').value).toBe('Alex');
   });
 
   it('shows what is replaced, hidden or run, and the first of very many settings', async () => {

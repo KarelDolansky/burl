@@ -18,7 +18,7 @@ import { ChangeNotice, type LastChange } from './ChangeNotice';
 import { gitSettingsQuery } from './gitSettingsQuery';
 import { ScopeSwitch } from './ScopeSwitch';
 import { SettingRow } from './SettingRow';
-import { choiceText, settingGroups, settingTexts } from './settingTexts';
+import { choiceText, settingGroups, settingTexts, strongerThan } from './settingTexts';
 import { gitSettingWriteKey, useGitSettingWrite } from './useGitSettingWrite';
 
 /** Whether a setting has every word of a search in one of its texts. */
@@ -43,11 +43,11 @@ export function GitSettingsPage() {
   const [lastChanges, setLastChanges] = useState<Readonly<Record<string, LastChange | null>>>({});
   const isWriting = useIsMutating({ mutationKey: gitSettingWriteKey }) > 0;
 
-  if (repositories.data === undefined) {
+  if (repositories.data === undefined && repositories.error === null) {
     return null;
   }
 
-  const open = repositories.data;
+  const open = repositories.data ?? [];
   const asked = open.find((repository) => repository.id === params.get('repo'));
   const shown = params.get('scope') === 'all' ? undefined : asked;
   const scope = shown?.id ?? 'all';
@@ -95,6 +95,7 @@ export function GitSettingsPage() {
             setSearch(event.target.value);
           }}
         />
+        {repositories.error !== null && <ErrorMessage error={repositories.error} />}
       </div>
       <Settings
         key={scope}
@@ -126,11 +127,18 @@ function Settings({
 }) {
   const repoId = repository?.id ?? null;
   const settings = useQuery(gitSettingsQuery(repoId));
+  const [drafts, setDrafts] = useState<Partial<Record<EditableSettingName, string | null>>>({});
+  const draft = (name: EditableSettingName, value: string | null) => {
+    setDrafts((all) => ({ ...all, [name]: value }));
+  };
   const write = useGitSettingWrite(repoId, (written, changed) => {
     const change = 'changes' in written ? written.changes[0] : undefined;
     if (change === undefined) {
       onLastChange(null);
-    } else if (changed?.id != null) {
+      return;
+    }
+    draft(change.name, null);
+    if (changed?.id != null) {
       onLastChange({ id: changed.id, change, lostComments: changed.lostComments });
     }
   });
@@ -147,6 +155,7 @@ function Settings({
         <ChangeNotice
           last={last}
           pending={write.isPending}
+          isUndoing={write.isPending && writtenName === undefined}
           error={failedName === undefined ? write.error : null}
           onUndo={() => {
             write.mutate({ undo: last.id });
@@ -170,12 +179,17 @@ function Settings({
                   <SettingRow
                     key={state.name}
                     state={state}
+                    stronger={strongerThan(state.name, overview.all)}
                     file={overview.file}
                     disabled={write.isPending}
                     isWritten={write.isPending && writtenName === state.name}
                     error={failedName === state.name ? write.error : null}
-                    onChange={(value, onWritten) => {
-                      write.mutate({ changes: [{ name: state.name, value }] }, { onSuccess: onWritten });
+                    draft={drafts[state.name] ?? null}
+                    onDraft={(value) => {
+                      draft(state.name, value);
+                    }}
+                    onChange={(value) => {
+                      write.mutate({ changes: [{ name: state.name, value }] });
                     }}
                     onDismissError={write.reset}
                   />

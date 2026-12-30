@@ -118,7 +118,8 @@ describe('IdentityAction', () => {
     fireEvent.change(dialog.getByLabelText('E-mail'), { target: { value: 'robin@orchard.example' } });
     fireEvent.keyDown(dialog.getByLabelText('E-mail'), { key: 'Enter' });
 
-    await screen.findByText('Your name and e-mail are set now. Try it again.');
+    const saved = await screen.findByText('Your name and e-mail are set now. Try it again.');
+    expect(document.activeElement).toBe(saved);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(writes).toEqual([
       {

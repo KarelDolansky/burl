@@ -16,8 +16,8 @@ export type GitSettingWrite = { changes: SettingChange[] } | { undo: string };
 
 /**
  * Changes the settings of git, for one repository or for all, and takes a change back. The settings are read again
- * before it ends, so what is shown then is what git reads. All other data of the repositories that the change holds for
- * is read again after that.
+ * before it ends and before `onWritten` is called, so what is shown then is what git reads. All other data of the
+ * repositories that the change holds for is read again after that.
  */
 export function useGitSettingWrite(
   repoId: string | null,
@@ -33,10 +33,12 @@ export function useGitSettingWrite(
       await undoGitSettings(repoId, requested.undo);
       return null;
     },
-    onSuccess: (changed, requested) => onWritten?.(requested, changed),
-    onSettled: async () => {
+    onSettled: async (changed, error, requested) => {
       const settings = queryKeys.gitSettings(repoId);
       await queryClient.invalidateQueries({ queryKey: settings });
+      if (error === null) {
+        onWritten?.(requested, changed ?? null);
+      }
       if (repoId === null) {
         void queryClient.invalidateQueries({ queryKey: ['repo'] });
       } else {

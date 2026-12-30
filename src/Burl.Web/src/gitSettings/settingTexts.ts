@@ -1,4 +1,4 @@
-import type { EditableSettingName, SettingOrigin, SettingValue } from '../api/gitSettings';
+import type { EditableSettingName, ListedSetting, SettingOrigin, SettingValue } from '../api/gitSettings';
 import { visibleText } from '../ui/visibleText';
 
 interface SettingText {
@@ -8,13 +8,15 @@ interface SettingText {
   hint?: string;
   /** The hint is worth reading before the setting is used. */
   isNote?: boolean;
+  /** The settings that git takes instead of this one, each for a part of what it is for. */
+  stronger?: RegExp;
 }
 
 const yesOrNo = { true: 'Yes', false: 'No' };
 
 export const settingTexts: Record<EditableSettingName, SettingText> = {
-  UserName: { label: 'Name' },
-  UserEmail: { label: 'E-mail' },
+  UserName: { label: 'Name', stronger: /^(author|committer)\.name$/ },
+  UserEmail: { label: 'E-mail', stronger: /^(author|committer)\.email$/ },
   CommitGpgSign: { label: 'Sign commits', choices: yesOrNo },
   TagGpgSign: { label: 'Sign tags', choices: yesOrNo },
   GpgFormat: { label: 'Kind of signature', choices: { openpgp: 'OpenPGP', ssh: 'SSH', x509: 'X.509' } },
@@ -30,6 +32,7 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
       merges: 'Rebase my commits, keep merges',
     },
     hint: 'What a pull does. Burl asks while neither this nor the next one is set. It also asks when the next one is “Move my branch, never merge”, and this one does not count then.',
+    stronger: /^branch\..+\.rebase$/,
   },
   PullFf: {
     label: 'When only the server has new commits',
@@ -40,7 +43,11 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
     },
   },
   RebaseAutoStash: { label: 'Put local changes aside during a rebase', choices: yesOrNo },
-  FetchPrune: { label: 'Forget branches deleted on the server', choices: yesOrNo },
+  FetchPrune: {
+    label: 'Forget branches deleted on the server',
+    choices: yesOrNo,
+    stronger: /^remote\..+\.prune$/,
+  },
   PushDefault: {
     label: 'Branch that a push goes to',
     choices: {
@@ -75,6 +82,7 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
     label: 'How changes are compared',
     choices: { myers: 'Myers', minimal: 'Minimal', patience: 'Patience', histogram: 'Histogram' },
     hint: 'Burl uses Histogram while this is not set.',
+    stronger: /^diff\..+\.algorithm$/,
   },
   CoreAutoCrlf: {
     label: 'Line endings',
@@ -126,6 +134,14 @@ export const originTexts: Record<SettingOrigin, string> = {
   AllRepositories: 'All repositories',
   Repository: 'This repository',
 };
+
+/** The settings that hold instead of one where they apply, such as that of one branch. */
+export function strongerThan(name: EditableSettingName, all: readonly ListedSetting[]): ListedSetting[] {
+  const { stronger } = settingTexts[name];
+  return stronger === undefined
+    ? []
+    : all.filter(({ key, isOverridden }) => !isOverridden && stronger.test(key));
+}
 
 /** A value in words, or as it is when it is none of those that Burl offers. */
 export function choiceText(name: EditableSettingName, value: string): string {

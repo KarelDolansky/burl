@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { EditableSettingState } from '../api/gitSettings';
+import { useEffect, useId, useRef } from 'react';
+import type { EditableSettingState, ListedSetting } from '../api/gitSettings';
 import { settingsButtonClass } from '../settings/fields';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { visibleText } from '../ui/visibleText';
@@ -12,17 +12,22 @@ const controlClass =
 /** The value of the entry for a setting that is not set; no choice has a colon. */
 const notSet = ':not-set';
 
+/** How many of the settings that count more are named. */
+const shownStronger = 3;
+
 /** Where the value comes from, and what holds without the one in the file that Burl changes. */
 function Origin({
   state: { name, current, otherwise, isFromFile },
   file,
   onRemove,
   disabled,
+  isWritten,
 }: {
   state: EditableSettingState;
   file: string | null;
   onRemove: () => void;
   disabled: boolean;
+  isWritten: boolean;
 }) {
   const isElsewhere = otherwise !== null && !isFromFile;
   return (
@@ -41,7 +46,7 @@ function Origin({
           disabled={disabled}
           onClick={onRemove}
         >
-          Remove
+          {isWritten ? 'Removing…' : 'Remove'}
         </button>
       )}
     </div>
@@ -51,29 +56,36 @@ function Origin({
 /** One setting: a new value is written with Save, never by choosing it alone. */
 export function SettingRow({
   state,
+  stronger,
   file,
   disabled,
   isWritten,
   error,
+  draft,
+  onDraft,
   onChange,
   onDismissError,
 }: {
   state: EditableSettingState;
+  /** The settings that hold instead of this one where they apply. */
+  stronger: readonly ListedSetting[];
   /** The file that Burl changes; null when it only shows the settings. */
   file: string | null;
   disabled: boolean;
   /** The change that is being written is one of this setting. */
   isWritten: boolean;
   error: Error | null;
-  /** Writes the value, or takes the setting out of the file for null; `onWritten` is called when that is done. */
-  onChange: (value: string | null, onWritten: () => void) => void;
+  /** The new value that is not written yet; null when there is none. */
+  draft: string | null;
+  onDraft: (value: string | null) => void;
+  /** Writes the value, or takes the setting out of the file for null. */
+  onChange: (value: string | null) => void;
   onDismissError: () => void;
 }) {
   const id = useId();
   const control = useRef<HTMLSelectElement & HTMLInputElement>(null);
   const row = useRef<HTMLFormElement>(null);
   const needsFocus = useRef(false);
-  const [draft, setDraft] = useState<string | null>(null);
   const { name, key, choices, current } = state;
   const { label, hint, isNote } = settingTexts[name];
   const isSet = current.origin !== 'Default';
@@ -83,11 +95,11 @@ export function SettingRow({
   const wanted = value.trim();
   const isEdited = value !== shown;
   const isLocked = disabled || file === null;
-  const forget = () => {
-    setDraft(null);
-  };
+  const hintId = hint === undefined ? undefined : `${id}-hint`;
+  const strongerId = stronger.length === 0 ? undefined : `${id}-stronger`;
+  const description = [hintId, strongerId].filter((part) => part !== undefined).join(' ') || undefined;
   const cancel = () => {
-    forget();
+    onDraft(null);
     if (error !== null) {
       onDismissError();
     }
@@ -95,7 +107,7 @@ export function SettingRow({
   };
   const write = (next: string | null) => {
     needsFocus.current = true;
-    onChange(next, forget);
+    onChange(next);
   };
 
   useEffect(() => {
@@ -117,6 +129,7 @@ export function SettingRow({
     <form
       ref={row}
       aria-label={label}
+      aria-busy={isWritten}
       className="grid grid-cols-[minmax(0,16rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-3.5 gap-y-1 border-t border-border px-2.5 py-1.5"
       onSubmit={(event) => {
         event.preventDefault();
@@ -142,8 +155,9 @@ export function SettingRow({
           className={controlClass}
           value={value}
           disabled={isLocked}
+          aria-describedby={description}
           onChange={(event) => {
-            setDraft(event.target.value);
+            onDraft(event.target.value);
           }}
         >
           {!isSet && <option value={notSet}>{notSetText(name, current)}</option>}
@@ -163,10 +177,11 @@ export function SettingRow({
           value={value}
           placeholder={isSet ? '' : notSetText(name, current)}
           disabled={isLocked}
+          aria-describedby={description}
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => {
-            setDraft(event.target.value);
+            onDraft(event.target.value);
           }}
         />
       )}
@@ -177,7 +192,7 @@ export function SettingRow({
             className="h-6 rounded-ui border border-accent bg-accent px-2 text-small text-accent-text disabled:opacity-60"
             disabled={isLocked || wanted === ''}
           >
-            Save
+            {isWritten ? 'Saving…' : 'Save'}
           </button>
           <button type="button" className={settingsButtonClass} disabled={disabled} onClick={cancel}>
             Cancel
@@ -188,6 +203,7 @@ export function SettingRow({
           state={state}
           file={file}
           disabled={isLocked}
+          isWritten={isWritten}
           onRemove={() => {
             write(null);
           }}
@@ -195,9 +211,25 @@ export function SettingRow({
       )}
       {hint !== undefined && (
         <p
+          id={hintId}
           className={`col-span-full text-small ${isNote === true ? 'rounded-ui bg-mod-bg px-2 py-1' : 'text-muted'}`}
         >
           {hint}
+        </p>
+      )}
+      {stronger.length > 0 && (
+        <p id={strongerId} className="col-span-full text-small wrap-anywhere text-muted">
+          Counts more where it applies:{' '}
+          <code className="font-mono">
+            {stronger
+              .slice(0, shownStronger)
+              .map(
+                ({ key: strongerKey, value: held }) =>
+                  `${visibleText(strongerKey)} = ${visibleText(held ?? '')}`,
+              )
+              .join(', ')}
+          </code>
+          {stronger.length > shownStronger && ` and ${String(stronger.length - shownStronger)} more`}
         </p>
       )}
       {error !== null && (

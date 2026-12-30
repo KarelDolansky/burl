@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { IdentityDialog } from './IdentityDialog';
 
@@ -6,11 +6,23 @@ import { IdentityDialog } from './IdentityDialog';
 export function IdentityAction() {
   const { repoId } = useParams();
   const [state, setState] = useState<'asking' | 'saved' | null>(null);
+  const result = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (state === 'saved') {
+      result.current?.focus();
+    }
+  }, [state]);
+
   if (repoId === undefined) {
     return null;
   }
   if (state === 'saved') {
-    return <p role="status">Your name and e-mail are set now. Try it again.</p>;
+    return (
+      <p ref={result} role="status" tabIndex={-1} className="outline-none">
+        Your name and e-mail are set now. Try it again.
+      </p>
+    );
   }
 
   return (

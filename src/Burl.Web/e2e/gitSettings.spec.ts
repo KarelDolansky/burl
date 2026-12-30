@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, userGitConfig } from './burl';
 
@@ -115,9 +115,15 @@ test('a commit without a name and e-mail asks for them', async ({ openBurl, work
   await dialog.getByLabel('Name').fill('Robin Marsh');
   await dialog.getByLabel('E-mail').fill('robin@orchard.example');
   await dialog.getByLabel('Only for this repository').check();
-  await dialog.getByRole('button', { name: 'Save' }).click();
+  const lock = join(repository, '.git', 'config.lock');
+  writeFileSync(lock, '');
+  await dialog.getByLabel('E-mail').press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('config.lock');
+  await expect(dialog.getByLabel('Name')).toBeFocused();
+  rmSync(lock);
+  await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Your name and e-mail are set now. Try it again.')).toBeVisible();
+  await expect(page.getByText('Your name and e-mail are set now. Try it again.')).toBeFocused();
 
   await page.getByRole('button', { name: 'Commit 1' }).click();
   await expect
