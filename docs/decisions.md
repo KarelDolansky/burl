@@ -472,7 +472,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   settings in a pull. git also ends with success when it could not apply the changes, for example because a hook changed
   the same file, and leaves them in the list with one line on its standard error. Burl reads that line too (409
   `changes-put-aside`), but not when the changes are back with conflicts, which the status shows. Changes that are back can
-  have other line endings than before, see "Binary files in changes that git puts aside".
+  have other line endings than before, see "Binary files in changes that git puts aside". git brings them back without what
+  was staged, so a file that was staged and then changed again or deleted loses its staged content. Burl does not start an
+  operation then, but one that began on the command line can end in Burl: after `Applied autostash` it looks for such files,
+  and when there is one, it adds the stash to the list and says so (409 `changes-put-aside`).
 - **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
   resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
   fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
@@ -778,7 +781,7 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
   thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
   nothing is done and the user is asked to go on without undo. The copies are of the files on the disk: an older version
-  that is only staged is not among them, nor one of an automatic stash that a terminal made.
+  that is only staged is not among them.
 - **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
   nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
   `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. A commit

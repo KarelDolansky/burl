@@ -144,6 +144,78 @@ public sealed class OperationCopiesTests : IDisposable
         Read("a.txt").ShouldBe("resolved\n");
     }
 
+    private void Stop(string operation)
+    {
+        if (operation == "rebase")
+        {
+            StopARebase();
+            return;
+        }
+
+        _repository.TryGit(operation, operation == "merge" ? "topic" : "topic~1").ExitCode.ShouldBe(1);
+    }
+
+    private Task GiveUpAsync(string step, RepositoryContext context) => step == "abort"
+        ? AbortAsync(context)
+        : OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token);
+
+    [Theory]
+    [InlineData("rebase", "abort", true)]
+    [InlineData("rebase", "abort", false)]
+    [InlineData("rebase", "skip", true)]
+    [InlineData("cherry-pick", "abort", true)]
+    [InlineData("cherry-pick", "skip", false)]
+    [InlineData("merge", "abort", true)]
+    [InlineData("merge", "abort", false)]
+    public async Task GivingUp_IsRefusedWhileOnlyTheIndexHasWhatTheUserStaged(string operation, string step, bool getsItBack)
+    {
+        Stop(operation);
+        _repository.WriteFile("b.txt", "mine\n").Git("add", "b.txt");
+        _repository.DeleteFile("b.txt");
+        var before = _repository.Git("status", "--porcelain");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => GiveUpAsync(step, context));
+
+        refused.Paths.ShouldBe(["b.txt"]);
+        refused.Kind.ShouldBe(InTheWay.DeletedSinceStaged);
+        _repository.Git("status", "--porcelain").ShouldBe(before);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldNotBeNull();
+        _backups.IsEmpty.ShouldBeTrue();
+
+        if (getsItBack)
+        {
+            await DiscardService.DiscardAsync(Writer, _backups.Store, context, ["b.txt"], withoutBackup: false, Token);
+            Read("b.txt").ShouldBe("mine\n");
+        }
+        else
+        {
+            await StagingService.StageAsync(Writer, context, ["b.txt"], Token);
+        }
+
+        await GiveUpAsync(step, context);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        Read("b.txt").ShouldBe("b\n");
+        (await KeptAsync(context)).Any(kept => kept.Paths.Contains("b.txt")).ShouldBe(getsItBack);
+    }
+
+    [Theory]
+    [InlineData("rebase", "abort")]
+    [InlineData("cherry-pick", "skip")]
+    [InlineData("merge", "abort")]
+    public async Task GivingUp_IsNotRefusedForDeletedFilesThatTheAppliedCommitHas(string operation, string step)
+    {
+        Stop(operation);
+        _repository.DeleteFile("c.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await GiveUpAsync(step, context);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        Read("c.txt").ShouldBe(operation == "rebase" ? "topic\n" : "c\n");
+    }
+
     [Fact]
     public async Task AbortAsync_ThatFailsLeavesTheFilesAndNoCopy()
     {

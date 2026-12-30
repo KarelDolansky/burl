@@ -250,7 +250,7 @@ public static class StashWriteService
 
                 if (pop && session.NotWritten is null)
                 {
-                    if (!restoreIndex && await FindOnlyStagedAsync(session, commit, changed, token) is { Count: > 0 } staged)
+                    if (!restoreIndex && await StashList.FindOnlyStagedAsync(session, commit, changed, token) is { Count: > 0 } staged)
                     {
                         throw StashNotDroppedException.HasStaged(staged);
                     }
@@ -417,17 +417,6 @@ public static class StashWriteService
         {
             throw new StashIndexConflictException($"The stash has staged changes of {FilesInTheWayException.Name(local)}, which {(local.Count == 1 ? "has" : "have")} other changes in the folder.");
         }
-    }
-
-    /// <summary>Finds the files that a stash has staged with another content than in the folder.</summary>
-    /// <param name="session">The write.</param>
-    /// <param name="stash">The commit of the stash.</param>
-    /// <param name="changed">What it has in the folder.</param>
-    /// <param name="cancellationToken">Cancels it.</param>
-    private static async Task<IReadOnlyList<string>> FindOnlyStagedAsync(WriteSession session, string stash, TreeChanges changed, CancellationToken cancellationToken)
-    {
-        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
-        return [.. staged.Contents.Except(changed.Contents).Select(content => content.Path).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>Finds the files because of which git never applies the stash, so that its message does not send the user in circles.</summary>

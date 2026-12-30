@@ -83,6 +83,17 @@ internal static partial class StashList
         throw new StashNotDroppedException("Another program changes the list of stashes all the time. Try again when it has finished.");
     }
 
+    /// <summary>Finds the files that a stash has staged with another content than in the folder.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="changed">What it has in the folder.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    internal static async Task<IReadOnlyList<string>> FindOnlyStagedAsync(WriteSession session, string stash, TreeChanges changed, CancellationToken cancellationToken)
+    {
+        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
+        return [.. staged.Contents.Except(changed.Contents).Select(content => content.Path).Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>Stable in the C locale.</summary>
     [GeneratedRegex(@"^Dropped .*\((?<commit>[0-9a-f]{40,64})\)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Dropped();

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Branches;
@@ -276,6 +277,7 @@ public static partial class OperationService
         bool withoutBackup,
         CancellationToken cancellationToken)
     {
+        await FilesInTheWay.EnsureNoneIsGivenUpAsync(session, staged => StagedAsInCommitAsync(session.Repository, operation, staged, cancellationToken), cancellationToken);
         var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
         if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
@@ -299,10 +301,21 @@ public static partial class OperationService
     {
         var status = await repository.Runner.RunAsync(repository.Request("status", "--porcelain=v2", "-z", "--untracked-files=no"), cancellationToken);
         var entries = StatusParser.Parse(status.StandardOutput.Span).Entries.Where(entry => entry.Submodule is null).ToList();
-        var onlyStaged = entries.Where(entry => entry.Kind != StatusEntryKind.Unmerged && entry.Worktree == FileChange.Unmodified).Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
-        if (onlyStaged.Count == 0 || await OperationDetails.StoppedAtAsync(repository, operation, cancellationToken) is not { } commit)
+        var onlyStaged = entries.Where(entry => entry.Kind != StatusEntryKind.Unmerged && entry.Worktree == FileChange.Unmodified).Select(entry => entry.Path).ToList();
+        var inCommit = await StagedAsInCommitAsync(repository, operation, onlyStaged, cancellationToken);
+        return [.. entries.Select(entry => entry.Path).Where(path => !inCommit.Contains(path))];
+    }
+
+    /// <summary>Finds those of the staged files that are staged exactly as in the commit being applied.</summary>
+    private static async Task<IReadOnlySet<string>> StagedAsInCommitAsync(
+        RepositoryContext repository,
+        OperationInProgress operation,
+        IReadOnlyList<string> staged,
+        CancellationToken cancellationToken)
+    {
+        if (staged.Count == 0 || await OperationDetails.StoppedAtAsync(repository, operation, cancellationToken) is not { } commit)
         {
-            return [.. entries.Select(entry => entry.Path)];
+            return FrozenSet<string>.Empty;
         }
 
         var applied = operation == OperationInProgress.Revert ? commit + "^" : commit;
@@ -312,11 +325,11 @@ public static partial class OperationService
         if (differing.ExitCode != 0)
         {
             // The reverted commit is the first one and has no parent.
-            return [.. entries.Select(entry => entry.Path)];
+            return FrozenSet<string>.Empty;
         }
 
-        onlyStaged.ExceptWith(Encoding.UTF8.GetString(differing.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries));
-        return [.. entries.Select(entry => entry.Path).Where(path => !onlyStaged.Contains(path))];
+        return staged.Except(Encoding.UTF8.GetString(differing.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

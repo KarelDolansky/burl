@@ -208,6 +208,32 @@ internal static class FilesInTheWay
     }
 
     /// <summary>
+    /// Checks a write that gives up an operation in progress and resets the index with it. The files are copied before, but
+    /// one that was deleted after it was staged is only in the index.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="readInCommitAsync">Tells which of the files are staged as in the commit that is being applied, which keeps them.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="FilesInTheWayException">There are such files, and no commit has what is staged.</exception>
+    public static async Task EnsureNoneIsGivenUpAsync(
+        WriteSession session,
+        Func<IReadOnlyList<string>, Task<IReadOnlySet<string>>> readInCommitAsync,
+        CancellationToken cancellationToken)
+    {
+        var deleted = await FindDeletedSinceStagedAsync(session, _ => true, cancellationToken);
+        if (deleted.Count == 0)
+        {
+            return;
+        }
+
+        var inCommit = await readInCommitAsync(deleted);
+        if (deleted.Where(file => !inCommit.Contains(file)).ToList() is { Count: > 0 } lost)
+        {
+            throw new FilesInTheWayException(lost, InTheWay.DeletedSinceStaged);
+        }
+    }
+
+    /// <summary>
     /// Checks files that are staged. Where one stands in place of a folder in the index, or in a folder in place of a file, git
     /// takes the other out of the index. Its deletion is staged only when the user chose it too, or a folder that has it.
     /// </summary>
@@ -619,6 +645,14 @@ internal static class FilesInTheWay
     /// <exception cref="FilesInTheWayException">Such files are staged, and the folder does not have them any more.</exception>
     private static async Task EnsureNoneDeletedSinceStagedAsync(WriteSession session, Func<string, bool> isConcerned, InTheWay kind, CancellationToken cancellationToken)
     {
+        if (await FindDeletedSinceStagedAsync(session, isConcerned, cancellationToken) is { Count: > 0 } deleted)
+        {
+            throw new FilesInTheWayException(deleted, kind);
+        }
+    }
+
+    private static async Task<IReadOnlyList<string>> FindDeletedSinceStagedAsync(WriteSession session, Func<string, bool> isConcerned, CancellationToken cancellationToken)
+    {
         var workingTree = session.Repository.WorkingTree!;
         var gone = (await TreeChanges.StagedAsync(session, cancellationToken)).Contents
             .Select(content => content.Path)
@@ -632,10 +666,7 @@ internal static class FilesInTheWay
             deleted.AddRange(Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries).Intersect(batch, StringComparer.Ordinal));
         }
 
-        if (deleted.Count > 0)
-        {
-            throw new FilesInTheWayException([.. deleted.Order(StringComparer.Ordinal)], kind);
-        }
+        return [.. deleted.Order(StringComparer.Ordinal)];
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>
@@ -926,7 +957,7 @@ public sealed class FilesInTheWayException(IReadOnlyList<string> paths, InTheWay
         InTheWay.OnlyStaged =>
             $"{Name(paths)} changed after {(paths.Count == 1 ? "it was" : "they were")} staged, and git would drop what is staged. It is in no commit. Commit or stash it first.",
         InTheWay.DeletedSinceStaged =>
-            $"{Name(paths)} {(paths.Count == 1 ? "was" : "were")} deleted after {(paths.Count == 1 ? "it was" : "they were")} staged, and unstaging would drop what is staged too. To get {(paths.Count == 1 ? "the file" : "the files")} back, discard the deletion in the list of unstaged changes. To give {(paths.Count == 1 ? "it" : "them")} up, stage the deletion.",
+            $"{Name(paths)} {(paths.Count == 1 ? "was" : "were")} deleted after {(paths.Count == 1 ? "it was" : "they were")} staged, and this would drop what is staged too. To get {(paths.Count == 1 ? "the file" : "the files")} back, discard the deletion in the list of unstaged changes. To give {(paths.Count == 1 ? "it" : "them")} up, stage the deletion.",
         _ => $"git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.",
     })
 {
