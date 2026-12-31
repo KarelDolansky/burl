@@ -795,16 +795,10 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.WriteFile("untracked.txt", "untracked\n").Git("stash", "push", "--quiet", "--include-untracked");
         _repository.WriteFile("app/c", "other\n").Commit("Next to it");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var apply = () => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop, restoreIndex: false, Token);
 
-        if (pop)
-        {
-            (await Should.ThrowAsync<StashNotDroppedException>(apply)).Message.ShouldContain("not sure");
-        }
-        else
-        {
-            (await apply()).Conflicts.ShouldBeFalse();
-        }
+        var unsure = await Should.ThrowAsync<StashNotDroppedException>(() => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop, restoreIndex: false, Token));
+
+        unsure.Message.ShouldContain("not sure");
 
         File.Exists(_repository.FullPath("lib/d")).ShouldBeTrue();
         File.Exists(_repository.FullPath("app/d")).ShouldBeFalse();

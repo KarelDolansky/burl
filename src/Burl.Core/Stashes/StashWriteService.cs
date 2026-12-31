@@ -258,7 +258,7 @@ public static class StashWriteService
                     await EnsureAppliedAsItWasAsync(session, commit, [.. before.Select(file => file.Content)], untouched.ToHashSet(StringComparer.Ordinal));
                 }
 
-                if (pop && isUncertain)
+                if (isUncertain)
                 {
                     throw StashNotDroppedException.NotCertain();
                 }
