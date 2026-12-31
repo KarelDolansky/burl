@@ -72,7 +72,7 @@ internal sealed class MarkedCopies
         }
         catch (Exception exception) when (exception is GitCommandFailedException or GitTimeoutException)
         {
-            return string.Join('\n', _copies.Select(copy => $"git may have reset '{copy.Path}'. {PlaceOf(copy)}"));
+            return string.Join('\n', _copies.Select(copy => $"'{copy.Path}' may have been reset. {PlaceOf(copy)}"));
         }
 
         var failures = new List<string>();
@@ -84,7 +84,7 @@ internal sealed class MarkedCopies
             }
             catch (Exception exception) when (exception is GitCommandFailedException or IOException or UnauthorizedAccessException)
             {
-                failures.Add($"git reset '{copy.Path}', and Burl could not put its changes back: {exception.Message} {PlaceOf(copy)}");
+                failures.Add($"The changes of '{copy.Path}' could not be put back: {exception.Message.Trim()} {PlaceOf(copy)}");
             }
         }
 

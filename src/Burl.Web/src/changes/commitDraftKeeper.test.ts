@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommitDraft } from '../api/commitDraft';
 import { RepositoryState } from '../app/repositoryStates';
-import { json, mockApi } from '../test/mockApi';
+import { json, mockApi, problem } from '../test/mockApi';
 import { CommitDraftKeeper, commitDraftOf } from './commitDraftKeeper';
 
 const url = '/api/repos/r1/commit-draft';
@@ -175,6 +175,22 @@ describe('CommitDraftKeeper', () => {
     expect(reloaded.get().message).toBe('Typed');
     await vi.advanceTimersByTimeAsync(300);
     expect(saves).toEqual([{ message: 'Typed', amendment: null }]);
+  });
+
+  it('does not let its repository close with a message that cannot be saved', async () => {
+    answer = () => Promise.resolve(problem(500, 'file-access-failed', 'The disk is full.'));
+    const keeper = new CommitDraftKeeper('r1');
+    keeper.change({ message: 'Half a message' });
+
+    await expect(keeper.saveToClose()).rejects.toThrow('The disk is full.');
+    expect(keeper.get().message).toBe('Half a message');
+
+    keeper.change({ message: null });
+    await keeper.saveToClose();
+    keeper.change({ message: 'Another one' });
+    answer = () => Promise.resolve(new Response(null, { status: 204 }));
+    await keeper.saveToClose();
+    expect(saves.at(-1)?.message).toBe('Another one');
   });
 
   it('is one per state of a repository', () => {

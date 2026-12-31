@@ -491,6 +491,56 @@ public sealed class UnseenFilesTests : IDisposable
         Read("lib/new.txt").ShouldBe("changed\n");
     }
 
+    /// <summary>git moves the file away and leaves the changed one, and gives up when the file has changes.</summary>
+    [Fact]
+    public async Task MergeAsync_IsNotStartedWhenAFileWithChangesIsInPlaceOfAChangedFolder()
+    {
+        _repository.WriteFile("lib/a.txt", "a\n").WriteFile("lib/b.txt", "b\n").Commit("Folder");
+        _repository.Git("switch", "--quiet", "--create", "side");
+        _repository.WriteFile("lib/b.txt", "side\n").Commit("Change");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.Git("rm", "-r", "--quiet", "lib");
+        _repository.WriteFile("lib", "file\n").Commit("File");
+        _repository.WriteFile("lib", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token)))
+            .Paths.ShouldBe(["lib"]);
+
+        Read("lib").ShouldBe(Mine);
+    }
+
+    /// <summary><c>git diff</c> gives up looking for so many renamed files, and a merge finds them.</summary>
+    [Fact]
+    public async Task MergeAsync_IsNotStartedWhenARenamedFileWithChangesIsOneOfVeryMany()
+    {
+        const int Count = TreeChanges.RenameLimit + 1;
+        static string ContentOf(int number) => string.Join('\n', Enumerable.Range(number * 1000, 12)) + '\n';
+        for (var number = 1; number <= Count; number++)
+        {
+            _repository.WriteFile($"lib/{number}.txt", ContentOf(number));
+        }
+
+        _repository.Commit("Files");
+        _repository.Git("switch", "--quiet", "--create", "side");
+        _repository.WriteFile("lib/1.txt", ContentOf(1) + "side\n").Commit("Change");
+        _repository.Git("switch", "--quiet", "main");
+        for (var number = 1; number <= Count; number++)
+        {
+            File.Delete(_repository.FullPath($"lib/{number}.txt"));
+            _repository.WriteFile($"lib/{number}.md", $"{number}\n" + ContentOf(number));
+        }
+
+        _repository.Commit("Rename");
+        _repository.WriteFile("lib/1.md", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token)))
+            .Paths.ShouldBe(["lib/1.md"]);
+
+        Read("lib/1.md").ShouldBe(Mine);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
@@ -91,6 +92,33 @@ public sealed class MergeRollbackTests : IDisposable
         {
             File.GetUnixFileMode(_repository.FullPath("notes.txt")).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangesThatGitDoesNotSee_AreNamedWhenTheyCannotBePutBack(bool isStashedToo)
+    {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not reset the files.");
+        _repository.Git("update-index", "--assume-unchanged", "notes.txt");
+        _repository.WriteFile("notes.txt", Mine);
+        if (isStashedToo)
+        {
+            _repository.WriteFile("main.txt", Mine).WriteFile("held/notes.txt", Mine);
+        }
+
+        using var held = HoldFolderOnceGitWrites();
+        using var runner = new ObservedGitRunner(Runners.Create()) { FailsStreaming = request => request.Arguments is ["cat-file", "blob", _] };
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path, runner);
+
+        var failure = await Should.ThrowAsync<MarkedFilesResetException>(() =>
+            OperationService.MergeAsync(Writers.CreateTrusting(), context, "main", "refs/heads/topic", Timeout, Token));
+
+        Read("notes.txt").ShouldBe("base\n");
+        var copy = Regex.Match(failure.Message, "'notes.txt'.*'git cat-file blob ([0-9a-f]+)'").Groups[1].Value;
+        _repository.Git("cat-file", "blob", copy).ShouldBe(Mine.TrimEnd());
+        failure.InnerException.ShouldBeOfType(isStashedToo ? typeof(ChangesPutAsideException) : typeof(FilesNotWrittenException));
+        failure.Message.ShouldEndWith(failure.InnerException!.Message);
     }
 
     [Fact]

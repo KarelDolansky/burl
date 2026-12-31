@@ -20,6 +20,9 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
     /// <summary>Called after each command of <see cref="RunAsync"/>, for what other programs do meanwhile.</summary>
     public Action<GitRequest>? Meanwhile { get; init; }
 
+    /// <summary>Which streaming commands fail without running.</summary>
+    public Func<GitRequest, bool> FailsStreaming { get; init; } = _ => false;
+
     /// <summary>The most <see cref="RunAsync"/> calls that ran at the same time.</summary>
     public int MostAtOnce { get; private set; }
 
@@ -51,6 +54,11 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
         Func<Stream, CancellationToken, Task> readOutput,
         CancellationToken cancellationToken)
     {
+        if (FailsStreaming(request))
+        {
+            throw new GitCommandFailedException(request.ToString(), 128, "fatal: not now");
+        }
+
         var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_lock)
         {

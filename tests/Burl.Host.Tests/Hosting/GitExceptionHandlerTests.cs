@@ -55,6 +55,7 @@ public sealed class GitExceptionHandlerTests
         { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
         { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },
         { new MarkedFilesChangedException(["a.txt"]), StatusCodes.Status409Conflict, "marked-files-changed" },
+        { new MarkedFilesResetException("'git cat-file blob 1234567' prints it.", new GitRefusedException("error")), StatusCodes.Status409Conflict, "marked-files-reset" },
         { new RenamedInCaseException([new RenamedInCaseFile("read.md", "Read.md")], isStashKept: true), StatusCodes.Status409Conflict, "renamed-in-case" },
     };
 

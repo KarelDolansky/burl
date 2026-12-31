@@ -226,6 +226,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             MarkedFilesChangedException marked => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "marked-files-changed", "Changes would be lost", marked.Message),
                 ("paths", marked.Paths)),
+            MarkedFilesResetException => Problem(StatusCodes.Status409Conflict, "marked-files-reset", "Changes not put back", exception.Message),
             StashFilesInTheWayException inTheWay => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-files-in-the-way", "Stash not applied", inTheWay.Message),
                 ("paths", inTheWay.Paths)),

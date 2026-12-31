@@ -87,7 +87,7 @@ export class CommitDraftKeeper {
     }
   }
 
-  /** Saves the last change now, for example before the repository is closed. */
+  /** Saves the last change now. */
   save(): Promise<void> {
     clearTimeout(this.timer);
     this.saving = this.saving.then(async () => {
@@ -107,6 +107,16 @@ export class CommitDraftKeeper {
       }
     });
     return this.saving;
+  }
+
+  /** Saves the last change before the repository is closed; the page forgets it then. */
+  async saveToClose(): Promise<void> {
+    await this.save();
+    if (this.failure?.kind === 'save' && !isEmpty(this.get())) {
+      throw new Error(
+        `The commit message being written could not be saved, so the tab stays open: ${this.failure.error.message} To close the tab, commit the message or clear it.`,
+      );
+    }
   }
 
   private saveSoon(): void {

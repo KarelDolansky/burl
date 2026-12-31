@@ -50,6 +50,9 @@ internal sealed record TreeChanges(
         }
     }
 
+    /// <summary>How many files are compared with as many others to find the renamed ones.</summary>
+    public const int RenameLimit = 1000;
+
     private const string LinkMode = "120000";
     private const string SubmoduleMode = "160000";
     private const string NoFileMode = "000000";
@@ -112,7 +115,7 @@ internal sealed record TreeChanges(
 
     private static async Task<IReadOnlyDictionary<string, string>> RenamesAsync(WriteSession session, IReadOnlyList<string> sides, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(["diff", "--name-status", "-z", "-M", "--diff-filter=R", .. sides, "--"], cancellationToken);
+        var result = await session.ReadAsync(["diff", "--name-status", "-z", "-M", $"-l{RenameLimit}", "--diff-filter=R", .. sides, "--"], cancellationToken);
         var fields = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
         return fields.Chunk(3).ToDictionary(rename => rename[1], rename => rename[2], StringComparer.Ordinal);
     }

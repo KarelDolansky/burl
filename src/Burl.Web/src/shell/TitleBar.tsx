@@ -257,7 +257,7 @@ export function TitleBar() {
         for (const repoId of repoIds) {
           // A browser has few connections: reads that a slow drive keeps waiting would hold this request back.
           await queryClient.cancelQueries({ queryKey: queryKeys.repository(repoId) });
-          await commitDraftOf(states.of(repoId), repoId).save();
+          await commitDraftOf(states.of(repoId), repoId).saveToClose();
           await closeRepository(repoId);
           closed.push(repoId);
         }

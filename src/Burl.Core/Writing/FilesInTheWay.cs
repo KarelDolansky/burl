@@ -622,8 +622,8 @@ internal static class FilesInTheWay
         {
             var changed = step.Changes.Written.Select(file => file.Path).Concat(step.Changes.Deleted).ToHashSet(comparer);
 
-            // git moves a file away when the other side has a folder of its name.
-            changed.UnionWith(step.Changes.Added.SelectMany(RepositoryPath.DirectoriesOf));
+            // git moves a file away when the other side changes something in a folder of its name.
+            changed.UnionWith(step.Changes.Written.SelectMany(file => RepositoryPath.DirectoriesOf(file.Path)));
             touched.UnionWith(files.Where(changed.Contains));
             if (step.From is not null)
             {
@@ -674,8 +674,9 @@ internal static class FilesInTheWay
     {
         var merged = step.Changes;
 
-        // A new file of the current side can be a renamed one that the other side changed.
-        var added = moves != MovedFiles.DetectedOrInFolder && current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() ? current.Added.ToHashSet(StringComparer.Ordinal) : [];
+        // A new file of the current side can be a renamed one that the other side changed. git does not look for all of many.
+        var isDetected = moves == MovedFiles.DetectedOrInFolder && (long)current.Added.Count * current.Deleted.Count <= (long)TreeChanges.RenameLimit * TreeChanges.RenameLimit;
+        var added = !isDetected && current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() ? current.Added.ToHashSet(StringComparer.Ordinal) : [];
 
         // What one side added to a directory that the other renamed goes to the new one, with the rest of its path.
         HashSet<string>? tracked = null;
@@ -1202,6 +1203,15 @@ public sealed class MarkedFilesChangedException(IReadOnlyList<string> paths)
 {
     public IReadOnlyList<string> Paths => paths;
 }
+
+/// <summary>
+/// git gave up a merge and reset files with changes that it does not see, and they could not be put back. They are objects
+/// of the repository now.
+/// </summary>
+/// <param name="copies">Which files they are, and how to get their content.</param>
+/// <param name="inner">Why git gave up the merge.</param>
+public sealed class MarkedFilesResetException(string copies, Exception inner)
+    : Exception($"git gave up the merge and reset files that it was told not to look at (git update-index --assume-unchanged):\n{copies}\n\n{inner.Message}", inner);
 
 /// <summary>A merge or stash would change files with changes that are in no commit, or anything is staged before a merge; nothing was done.</summary>
 public sealed class LocalChangesInTheWayException(IReadOnlyList<string> paths, bool areStaged, string changedBy = "merge")

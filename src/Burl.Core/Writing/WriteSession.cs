@@ -111,6 +111,9 @@ public sealed class WriteSession
     /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
+    /// <summary>Which hidden changes are only in objects now, because git reset their files; null when there are none.</summary>
+    internal string? NotPutBack { get; private set; }
+
     /// <summary>The changes that git put aside and did not bring back, or not as they were; null when there are none.</summary>
     internal ChangesPutAside? PutAside { get; private set; }
 
@@ -231,7 +234,7 @@ public sealed class WriteSession
             PutAside ??= aside;
             if (marked is not null)
             {
-                NotWritten = await marked.PutBackAsync(result?.ExitCode) ?? NotWritten;
+                NotPutBack = await marked.PutBackAsync(result?.ExitCode);
             }
 
             if (input.WritesManyObjects)

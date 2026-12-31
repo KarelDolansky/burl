@@ -363,7 +363,7 @@ for them (`SchemaReferenceIds`).
 - **The message being written** outlives a restart of Burl and a closed tab, together with the choice to amend. It is in
   Burl's state directory (`commit-drafts`, one file per working tree, readable only by the user), never in the
   repository. The page saves it 300 ms after a change, one save after the other (`/api/repos/{id}/commit-draft`), and
-  before a tab closes or a commit starts. What is not saved yet is also in the session storage of the page, for a reload,
+  before a tab closes or a commit starts. A tab whose message cannot be saved stays open. What is not saved yet is also in the session storage of the page, for a reload,
   and only until it is saved. When the message cannot be read, Burl says so and waits for the user to try again or to
   write a new one, so an empty field does not replace it; a failed save is shown too. The commit itself removes the message that it used, so a window closed meanwhile does not bring it
   back; a message changed since stays. One that did not change for 90 days is removed.
@@ -465,7 +465,8 @@ for them (`SchemaReferenceIds`).
   files like the others. git can also give up a merge for a reason that nobody sees before, such as a full disk. Before a
   merge that would reset them then, `MarkedCopies` therefore stores the files that `--assume-unchanged` hides as objects,
   and writes back those that git has reset. A file that cannot be copied stops the merge before it starts
-  (`marked-files-changed`); when one cannot be written back, the answer says which `git cat-file blob` prints it.
+  (`marked-files-changed`); when one cannot be written back, the answer says which `git cat-file blob` prints it (409
+  `marked-files-reset`).
 - **Local changes that older git replaces.** The merge of git before 2.34, and of a stash before 2.37, does not always
   notice that a file has local changes: when one side renamed a folder and both moved a file out of it, git replaces the
   file with that of the other side, and what the user wrote is nowhere. The strategy `recursive` does it in newer git too, until
