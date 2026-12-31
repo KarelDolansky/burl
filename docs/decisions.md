@@ -475,7 +475,8 @@ for them (`SchemaReferenceIds`).
   git takes for renamed depends on its version and settings, so with older git, with a stash and for changes that git does
   not see every file counts that may be one, or may be where git puts a file of a folder that is gone on one side. Newer git
   protects the files itself; there only the renames count that `git diff -M` finds. For a merge the files of folders that
-  may be renamed count there too, because git gives such a merge up only after it has begun, and then resets the files.
+  may be renamed count there too, because git gives such a merge up only after it has begun, and then resets the files. When a branch
+  added and deleted about a thousand files or more, `git diff` does not look for all renames, so every new file counts.
 - **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
   list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
   operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
