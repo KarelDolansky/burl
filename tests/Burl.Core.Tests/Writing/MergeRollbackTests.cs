@@ -69,6 +69,65 @@ public sealed class MergeRollbackTests : IDisposable
         Stashes().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ChangesThatGitDoesNotSee_ArePutBack()
+    {
+        _repository.Git("update-index", "--assume-unchanged", "notes.txt");
+        _repository.WriteFile("notes.txt", Mine);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(_repository.FullPath("notes.txt"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        using var held = HoldFolderOnceGitWrites();
+
+        var failure = await Should.ThrowAsync<FilesNotWrittenException>(MergeAsync);
+
+        failure.Output.ShouldContain("held/merged.txt");
+        Read("notes.txt").ShouldBe(Mine);
+        _repository.Git("ls-files", "-v", "notes.txt").ShouldBe("h notes.txt");
+        Directory.GetFiles(_repository.Path).Select(Path.GetFileName).Order().ShouldBe(["a.txt", "main.txt", "notes.txt"]);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(_repository.FullPath("notes.txt")).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public async Task AMergeIsNotStarted_WhenChangesThatGitDoesNotSeeCannotBeCopied()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The rights of a folder do not stop its owner there.");
+            return;
+        }
+
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not reset the files.");
+        _repository.Git("update-index", "--assume-unchanged", "notes.txt");
+        _repository.WriteFile("notes.txt", Mine);
+        var objects = _repository.FullPath(".git/objects");
+        var folders = Directory.GetDirectories(objects).Append(objects).ToList();
+        foreach (var folder in folders)
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        try
+        {
+            (await Should.ThrowAsync<MarkedFilesChangedException>(MergeAsync)).Paths.ShouldBe(["notes.txt"]);
+        }
+        finally
+        {
+            foreach (var folder in folders)
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        Read("notes.txt").ShouldBe(Mine);
+        _repository.Git("log", "-1", "--format=%s").ShouldBe("Main");
+    }
+
     [Theory]
     [InlineData("topic", null)]
     [InlineData("conflict", OperationInProgress.Merge)]

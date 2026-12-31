@@ -105,6 +105,9 @@ public sealed class WriteSession
     /// <summary>A merge that git gives up resets the files, and there are local changes that it has to bring back then.</summary>
     internal bool MergeMayLoseChanges { get; set; }
 
+    /// <summary>The files with changes that git does not see, and that it resets when it gives up the merge.</summary>
+    internal IReadOnlyList<string> MarkedAtMerge { get; set; } = [];
+
     /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
@@ -159,6 +162,7 @@ public sealed class WriteSession
 
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
+        var marked = MarkedAtMerge.Count > 0 && request.Subcommand == "merge" ? await MarkedCopies.MakeAsync(this, MarkedAtMerge, cancellationToken) : null;
         if (dependsOnHead && Head is { } seen)
         {
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
@@ -225,6 +229,10 @@ public sealed class WriteSession
             }
 
             PutAside ??= aside;
+            if (marked is not null)
+            {
+                NotWritten = await marked.PutBackAsync(result?.ExitCode) ?? NotWritten;
+            }
 
             if (input.WritesManyObjects)
             {

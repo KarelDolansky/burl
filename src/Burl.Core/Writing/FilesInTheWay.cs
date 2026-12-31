@@ -142,13 +142,14 @@ internal static class FilesInTheWay
         var unseen = await UnseenFiles.ReadAsync(session, withHead: true, cancellationToken);
         ThrowIfAny([.. unseen.Displaced.Select(file => file.Obstacle)]);
 
-        // When git refuses a merge itself, it resets the files and brings back only the changes that it sees.
-        var moves = unseen.Hidden.Any() ? MovedFiles.Possible : settings.ChangesReplaced;
+        // A merge that git refuses itself resets the files and brings back only the changes that it sees, not always byte for byte.
+        var moves = unseen.Hidden.Any() || settings.IsOlder ? MovedFiles.Possible : MovedFiles.DetectedOrInFolder;
         var hasChanges = await EnsureNoLocalChangesInTheWayAsync(
             session, commit, unseen, steps, moves, mayHaveChanges: stashes || (settings.HasOwnOptions && (isAhead || !settings.IsOlder)), cancellationToken);
         session.MergeMayLoseChanges = hasChanges && !stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
         if (!settings.HasOwnOptions && !stashes)
         {
+            session.MarkedAtMerge = session.Repository.Capabilities.MergeRollsBack ? unseen.Marked : [];
             await PrepareAsync();
             return;
         }
@@ -627,9 +628,15 @@ internal static class FilesInTheWay
             if (step.From is not null)
             {
                 var current = await TreeChanges.ToIndexAsync(session, step.From, cancellationToken);
-                touched.UnionWith(moves == MovedFiles.Detected
-                    ? await RenamedAsync(session, step.From, current, step.Changes, files, cancellationToken)
-                    : await ConcernedByRenamesAsync(session, step, current, files, comparer, isOnly: moves == MovedFiles.Possible && steps.Count == 1, cancellationToken));
+                if (moves is MovedFiles.Detected or MovedFiles.DetectedOrInFolder)
+                {
+                    touched.UnionWith(await RenamedAsync(session, step.From, current, step.Changes, files, cancellationToken));
+                }
+
+                if (moves != MovedFiles.Detected)
+                {
+                    touched.UnionWith(await ConcernedByRenamesAsync(session, step, current, files, comparer, moves, isOnly: moves != MovedFiles.PossibleLater && steps.Count == 1, cancellationToken));
+                }
             }
         }
 
@@ -659,15 +666,16 @@ internal static class FilesInTheWay
     /// <param name="current">What the current side changed since the merge's base.</param>
     /// <param name="files">The files.</param>
     /// <param name="comparer">Compares paths.</param>
+    /// <param name="moves">Which files count as renamed.</param>
     /// <param name="isOnly">The index is what the commit is merged into, and no other merge comes before.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     private static async Task<IEnumerable<string>> ConcernedByRenamesAsync(
-        WriteSession session, MergeStep step, TreeChanges current, List<string> files, StringComparer comparer, bool isOnly, CancellationToken cancellationToken)
+        WriteSession session, MergeStep step, TreeChanges current, List<string> files, StringComparer comparer, MovedFiles moves, bool isOnly, CancellationToken cancellationToken)
     {
         var merged = step.Changes;
 
         // A new file of the current side can be a renamed one that the other side changed.
-        var added = current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() ? current.Added.ToHashSet(StringComparer.Ordinal) : [];
+        var added = moves != MovedFiles.DetectedOrInFolder && current.Deleted.Intersect(merged.Files, StringComparer.Ordinal).Any() ? current.Added.ToHashSet(StringComparer.Ordinal) : [];
 
         // What one side added to a directory that the other renamed goes to the new one, with the rest of its path.
         HashSet<string>? tracked = null;
@@ -1088,6 +1096,9 @@ internal static class FilesInTheWay
     {
         /// <summary>Those that git finds to be renamed.</summary>
         Detected,
+
+        /// <summary>Those, and all that some git, with some settings, may take for files of a renamed directory.</summary>
+        DetectedOrInFolder,
 
         /// <summary>All that some git, with some settings, may take for renamed or in a renamed directory.</summary>
         Possible,

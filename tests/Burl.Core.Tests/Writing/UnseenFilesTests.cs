@@ -467,7 +467,8 @@ public sealed class UnseenFilesTests : IDisposable
     [Theory]
     [InlineData("--assume-unchanged")]
     [InlineData("--skip-worktree")]
-    public async Task MergeAsync_KeepsMarkedChangesWhenAFileWithChangesFollowsARenamedFolder(string mark)
+    [InlineData(null)]
+    public async Task MergeAsync_IsNotStartedWhenAFileWithChangesFollowsARenamedFolder(string? mark)
     {
         _repository.WriteFile("lib/a.txt", "a\n").WriteFile("lib/b.txt", "b\n").Commit("Folder");
         _repository.Git("switch", "--quiet", "--create", "side");
@@ -475,7 +476,11 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.Commit("Rename");
         _repository.Git("switch", "--quiet", "main");
         _repository.WriteFile("lib/new.txt", "new\n").Commit("New");
-        _repository.Git("update-index", mark, "settings.txt");
+        if (mark is not null)
+        {
+            _repository.Git("update-index", mark, "settings.txt");
+        }
+
         _repository.WriteFile("lib/new.txt", "changed\n").WriteFile("settings.txt", Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
