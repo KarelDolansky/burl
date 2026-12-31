@@ -91,7 +91,7 @@ export function StatusStrip({
   const status = useRepositoryStatus(repoId);
 
   return (
-    <div className="flex h-[26px] shrink-0 items-center gap-2 border-b border-border bg-panel px-pad text-small">
+    <div className="flex h-[34px] shrink-0 items-center gap-2 border-b border-border bg-panel px-pad text-small">
       {status.data === undefined ? (
         <span className="text-muted">{status.isError ? 'Status unavailable' : 'Loading…'}</span>
       ) : (
@@ -103,10 +103,10 @@ export function StatusStrip({
               type="button"
               aria-haspopup="dialog"
               title={keymap.describe('Switch to another branch', 'branch.switch')}
-              className="-ml-1 flex h-5 min-w-0 items-center gap-1 rounded-ui px-1 font-semibold hover:bg-hover"
+              className="flex h-6 min-w-0 items-center gap-1.5 rounded-ui border border-border bg-bg px-2 text-[14px] font-semibold hover:bg-hover"
               onClick={onSwitchBranch}
             >
-              <BranchIcon size={12} />
+              <BranchIcon size={14} />
               <span className="truncate">{headLabel(status.data)}</span>
               <span aria-hidden="true" className="text-muted">
                 ▾
@@ -121,14 +121,19 @@ export function StatusStrip({
                 </Pill>
               )}
               <span className="text-muted">
-                · {visibleText(status.data.branch.upstream)}
-                {status.data.branch.isUpstreamGone === true ? ' (gone)' : ''}
+                {status.data.branch.isUpstreamGone === true
+                  ? `${visibleText(status.data.branch.upstream)} (gone)`
+                  : `→ ${visibleText(status.data.branch.upstream)}`}
               </span>
             </>
           )}
           <BranchPullRequest repoId={repoId} status={status.data} />
           {status.data.operation !== null && <Pill>{operationLabels[status.data.operation]}</Pill>}
-          <span className="text-muted">· {changesLabel(status.data)}</span>
+          <span
+            className={`rounded-full px-2 leading-5 font-semibold ${changesLabel(status.data) === 'clean' ? 'text-status-ok' : 'bg-mod-bg text-text'}`}
+          >
+            {changesLabel(status.data) === 'clean' ? '✓ clean' : changesLabel(status.data)}
+          </span>
         </>
       )}
       {actions}

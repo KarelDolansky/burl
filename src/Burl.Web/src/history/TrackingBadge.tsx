@@ -23,7 +23,7 @@ export function TrackingBadge({
   return (
     <span
       title={`${String(ahead)} ahead, ${String(behind)} behind ${upstream}`}
-      className="shrink-0 rounded-full border border-border bg-panel-2 px-1 font-mono text-[11px] text-muted"
+      className="shrink-0 rounded-full bg-select px-1.5 text-small leading-4 font-semibold text-text"
     >
       {ahead > 0 && `↑${String(ahead)}`}
       {ahead > 0 && behind > 0 && ' '}

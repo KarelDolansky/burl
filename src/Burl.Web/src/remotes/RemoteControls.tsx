@@ -12,6 +12,8 @@ import type { RemoteOperation, RemoteOperations } from './useRemoteOperations';
 const buttonClass =
   'flex h-5 items-center gap-1 rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted disabled:hover:bg-transparent';
 
+const activeClass = 'border-accent! font-semibold';
+
 /** The number of commits a button would move. */
 function CommitCount({ count }: { count: number }) {
   return (
@@ -69,7 +71,7 @@ export function RemoteButtons({
       </button>
       <button
         type="button"
-        className={buttonClass}
+        className={`${buttonClass} ${behind > 0 ? activeClass : ''}`}
         disabled={remote.pending || !hasWorkingTree || !onBranch || branch.upstream === null}
         title={
           branch?.upstream === null
@@ -87,7 +89,7 @@ export function RemoteButtons({
       </button>
       <button
         type="button"
-        className={buttonClass}
+        className={`${buttonClass} ${ahead > 0 ? activeClass : ''}`}
         disabled={remote.pending || !onBranch}
         title={ahead > 0 ? `${commitCount(ahead)} to push` : undefined}
         onClick={() => {

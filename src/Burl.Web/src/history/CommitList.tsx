@@ -216,10 +216,13 @@ export function CommitList({
                   <CommitGraph row={row} lanes={lanes} height={rowHeight} merge={commit.parents.length > 1} />
                 )}
                 <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                  {refLabels !== undefined && <RefLabelRow labels={refLabels} />}
-                  <span className="truncate" title={commit.subject}>
+                  <span
+                    className={`min-w-0 flex-1 truncate ${commit.parents.length > 1 ? 'text-muted' : ''}`}
+                    title={commit.subject}
+                  >
                     {commit.subject}
                   </span>
+                  {refLabels !== undefined && <RefLabelRow labels={refLabels} />}
                 </span>
                 {commitStatus !== undefined && (
                   <span className="flex w-4 shrink-0 justify-center">{commitStatus(commit)}</span>
