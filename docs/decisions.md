@@ -363,7 +363,9 @@ for them (`SchemaReferenceIds`).
 - **The message being written** outlives a restart of Burl and a closed tab, together with the choice to amend. It is in
   Burl's state directory (`commit-drafts`, one file per working tree, readable only by the user), never in the
   repository. The page saves it 300 ms after a change, one save after the other (`/api/repos/{id}/commit-draft`), and
-  before a tab closes. The commit itself removes the message that it used, so a window closed meanwhile does not bring it
+  before a tab closes or a commit starts. What is not saved yet is also in the session storage of the page, for a reload,
+  and only until it is saved. When the message cannot be read, Burl says so and waits for the user to try again or to
+  write a new one, so an empty field does not replace it; a failed save is shown too. The commit itself removes the message that it used, so a window closed meanwhile does not bring it
   back; a message changed since stays. One that did not change for 90 days is removed.
 - **Signing** follows the user's config (`commit.gpgSign`, `gpg.format`). When it fails because nobody unlocked the key,
   the answer says to unlock it in gpg-agent or ssh-agent, which the messages of gpg and `ssh-keygen` do not say. A merge,
@@ -460,7 +462,10 @@ for them (`SchemaReferenceIds`).
   that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
   such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
   nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy marked
-  files like the others.
+  files like the others. git can also give up a merge for a reason that nobody sees before, such as a full disk. Before a
+  merge that would reset them then, `MarkedCopies` therefore stores the files that `--assume-unchanged` hides as objects,
+  and writes back those that git has reset. A file that cannot be copied stops the merge before it starts
+  (`marked-files-changed`); when one cannot be written back, the answer says which `git cat-file blob` prints it.
 - **Local changes that older git replaces.** The merge of git before 2.34, and of a stash before 2.37, does not always
   notice that a file has local changes: when one side renamed a folder and both moved a file out of it, git replaces the
   file with that of the other side, and what the user wrote is nowhere. The strategy `recursive` does it in newer git too, until
@@ -468,7 +473,8 @@ for them (`SchemaReferenceIds`).
   older git also before a stash and before the rest of several commits. A rebase starts only without local changes. Which file
   git takes for renamed depends on its version and settings, so with older git, with a stash and for changes that git does
   not see every file counts that may be one, or may be where git puts a file of a folder that is gone on one side. Newer git
-  protects the files itself; there only the renames count that `git diff -M` finds.
+  protects the files itself; there only the renames count that `git diff -M` finds. For a merge the files of folders that
+  may be renamed count there too, because git gives such a merge up only after it has begun, and then resets the files.
 - **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
   list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
   operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
@@ -653,7 +659,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   stash was made (409 `stash-incomplete`) and not that git refused. Applying and popping restore the staged part
   (`--index`) unless the user chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and
   keep a popped stash (`conflicts: true`). A stash applied without its staged part also stays in the list when it has
-  staged another version of a file than the folder had (409 `stash-not-dropped`), because that one would be nowhere.
+  staged another version of a file than the folder had (409 `stash-not-dropped`), because that one would be nowhere, and
+  when git was not sure where files of a renamed folder belong. That is said after an apply without a drop too.
   Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/` pathspec to the commands it
   runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick or revert when it cleans
   the whole working tree, and popping the stash does not bring it back, so all changes are not stashed while one waits

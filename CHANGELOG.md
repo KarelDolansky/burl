@@ -22,6 +22,7 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 - **staging:** Keep the staged content of a file that was deleted since: unstaging it, or staging another file in its place, dropped the only copy, also of a file outside of a sparse checkout
 - **operations:** Refuse a cherry-pick or revert that would change files with local changes, and with older git also a stash and the rest of several commits: before 2.34 git replaces such a file when its folder was renamed
 - **operations:** Refuse a merge when a new file with local changes, also ones that `git update-index` hides, has the name of a folder on the other side; git gave the merge up and threw away hidden changes
+- **operations:** Put changes that `git update-index --assume-unchanged` hides back when git gives up a merge, for whatever reason, and resets them
 - **operations:** Keep the stash of a merge or rebase that began on the command line with `autoStash` when it is aborted or finished and git does not bring back a version that was only staged
 - **operations:** Refuse to abort or skip while only the index has the content of a file that was deleted after it was staged, also when `git update-index` hides that, and say how to get it back
 - **operations:** Do not say that files were not written when git only finds a folder in place of a file that it deletes
