@@ -546,7 +546,7 @@ public sealed class UnseenFilesTests : IDisposable
     [InlineData(false)]
     public async Task MergeAsync_ComparesTheNameOfAFolderLikeGit(bool ignoresCase)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows() && !ignoresCase, "The file system takes the names for the same.");
+        Assert.SkipWhen(File.Exists(_repository.FullPath(".GIT/HEAD")) && !ignoresCase, "The file system takes the names for the same.");
         _repository.Git("config", "core.ignoreCase", ignoresCase ? "true" : "false");
         _repository.Git("switch", "--quiet", "--create", "side", "main");
         _repository.WriteFile("new/a.txt", "side\n").Commit("Folder");

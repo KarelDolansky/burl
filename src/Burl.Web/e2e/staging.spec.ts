@@ -128,7 +128,10 @@ test('offers the files of an interrupted discard', async ({ openBurl, fixtureRep
   ).toBeVisible();
   const notice = page.getByRole('region', { name: 'Interrupted discard' });
   await expect(notice).toBeHidden();
-  interruptDiscards(join(dirname(fixtureRepository), 'state'));
+  // A virus scanner can hold a new file on Windows.
+  await expect(() => {
+    interruptDiscards(join(dirname(fixtureRepository), 'state'));
+  }).toPass();
   await page.reload();
 
   await expect(notice).toContainText('stopped while changes were being discarded. One file is not as before');

@@ -130,6 +130,7 @@ public sealed class MergeRollbackTests : IDisposable
             return;
         }
 
+        HeldFile.SkipForRoot();
         Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not reset the files.");
         _repository.Git("update-index", "--assume-unchanged", "notes.txt");
         _repository.WriteFile("notes.txt", Mine);
