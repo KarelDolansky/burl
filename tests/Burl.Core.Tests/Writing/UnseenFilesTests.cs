@@ -463,6 +463,29 @@ public sealed class UnseenFilesTests : IDisposable
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
     }
 
+    /// <summary>git finds only during the merge that the new file belongs into the renamed folder, and gives up with a hard reset.</summary>
+    [Theory]
+    [InlineData("--assume-unchanged")]
+    [InlineData("--skip-worktree")]
+    public async Task MergeAsync_KeepsMarkedChangesWhenAFileWithChangesFollowsARenamedFolder(string mark)
+    {
+        _repository.WriteFile("lib/a.txt", "a\n").WriteFile("lib/b.txt", "b\n").Commit("Folder");
+        _repository.Git("switch", "--quiet", "--create", "side");
+        _repository.Git("mv", "lib", "app");
+        _repository.Commit("Rename");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("lib/new.txt", "new\n").Commit("New");
+        _repository.Git("update-index", mark, "settings.txt");
+        _repository.WriteFile("lib/new.txt", "changed\n").WriteFile("settings.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token)))
+            .Paths.ShouldBe(["lib/new.txt"]);
+
+        Read("settings.txt").ShouldBe(Mine);
+        Read("lib/new.txt").ShouldBe("changed\n");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

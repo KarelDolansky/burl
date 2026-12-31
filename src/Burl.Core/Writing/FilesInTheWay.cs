@@ -141,8 +141,11 @@ internal static class FilesInTheWay
 
         var unseen = await UnseenFiles.ReadAsync(session, withHead: true, cancellationToken);
         ThrowIfAny([.. unseen.Displaced.Select(file => file.Obstacle)]);
+
+        // When git refuses a merge itself, it resets the files and brings back only the changes that it sees.
+        var moves = unseen.Hidden.Any() ? MovedFiles.Possible : settings.ChangesReplaced;
         var hasChanges = await EnsureNoLocalChangesInTheWayAsync(
-            session, commit, unseen, steps, settings.ChangesReplaced, mayHaveChanges: stashes || (settings.HasOwnOptions && (isAhead || !settings.IsOlder)), cancellationToken);
+            session, commit, unseen, steps, moves, mayHaveChanges: stashes || (settings.HasOwnOptions && (isAhead || !settings.IsOlder)), cancellationToken);
         session.MergeMayLoseChanges = hasChanges && !stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
         if (!settings.HasOwnOptions && !stashes)
         {
