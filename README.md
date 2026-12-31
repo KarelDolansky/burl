@@ -22,7 +22,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   folder an empty repository.
 - **Fetch, pull and push** from the status strip with git's progress, your credential helpers and SSH agent. Burl fetches
   the open repositories in the background if you turn it on in the settings. Pull merges or rebases only when your
-  config or your choice says so, and a forced push only replaces what the last fetch saw.
+  config or your choice says so, the first push of a branch shows where it goes and which commits it sends, and a forced
+  push only replaces what the last fetch saw.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
@@ -64,12 +65,15 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **External editor:** open the file at the change (`F4`); file context menus also copy the path and open the
   containing folder.
 - **Lists:** move with the arrows or J/K, copy a commit id, branch name or path with `Ctrl+C`.
+- **Tabs:** drag a tab to another place, into a group or out of it, and a group by its label; the next start opens the
+  tabs, groups and their order again. The middle mouse button closes a tab.
 - **Keyboard shortcuts:** a command palette (`Ctrl+K` or `Ctrl+Shift+P`) with every command and its shortcut, tabs
   (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward; every shortcut can be changed
   in Settings (`Ctrl+,`).
 - **Settings:** theme (light, dark in Graphite or Slate, or the system's), high contrast, accent colour, density and font
   size of the UI, code font and size, diff viewer defaults,
-  annotate columns, the external editor with a test, recent repositories, update checks. The window comes back to its
+  annotate columns, the external editor with a test, recent repositories, update checks. One search finds all of them,
+  the shortcuts and the settings of git. The window comes back to its
   monitor, size and position; on Wayland turn on **Remember the monitor** for that.
 - **Git settings:** name and e-mail, signing, pull and push, conflicts, line endings and protection against power failures,
   for all your repositories or for one, with the file that each value comes from. Everything else in your git config is
@@ -273,7 +277,7 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `Alt+Left`, `Alt+Right`      | Back and forward                                                                                        |
 | `F5`                         | Refresh                                                                                                 |
 | `Ctrl+O`                     | Open a repository                                                                                       |
-| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`)                                             |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`; with `Shift` too, these move the tab)       |
 | `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                                                                         |
 | `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                                                                        |
 | `Ctrl+,`                     | Settings                                                                                                |

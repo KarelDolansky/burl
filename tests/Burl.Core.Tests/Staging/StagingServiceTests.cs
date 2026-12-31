@@ -284,6 +284,196 @@ public sealed class StagingServiceTests : IDisposable
         empty.Git("status", "--porcelain").ShouldBe("?? first.txt");
     }
 
+    [Theory]
+    [InlineData("a.txt", "a.txt")]
+    [InlineData("new.txt", "new.txt")]
+    [InlineData("sub/new.txt", "sub")]
+    [InlineData("a.txt", "b.txt", "a.txt")]
+    public async Task UnstageAsync_KeepsWhatIsStagedOfADeletedFile(string file, params string[] paths)
+    {
+        _repository.WriteFile("b.txt", "changed\n").WriteFile(file, "only copy\n");
+        _repository.Git("add", "--all");
+        _repository.DeleteFile(file);
+        var before = Status();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => StagingService.UnstageAsync(Writer, context, paths, Token));
+
+        refused.Paths.ShouldBe([file]);
+        Status().ShouldBe(before);
+        _repository.Git("show", ":" + file).ShouldBe("only copy");
+    }
+
+    [Fact]
+    public async Task UnstageAsync_KeepsWhatIsStagedOfADeletedFileBeforeTheFirstCommit()
+    {
+        using var empty = TestRepository.Create();
+        empty.WriteFile("first.txt", "1\n").Git("add", "--all");
+        empty.DeleteFile("first.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(empty.Path);
+
+        await Should.ThrowAsync<FilesInTheWayException>(() => StagingService.UnstageAsync(Writer, context, ["first.txt"], Token));
+
+        empty.Git("status", "--porcelain").ShouldBe("AD first.txt");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnstageAsync_KeepsAStagedFileInPlaceOfAFolderThatComesBack(bool isDeleted)
+    {
+        _repository.DeleteFile("dir/c.txt");
+        Directory.Delete(_repository.FullPath("dir"));
+        _repository.WriteFile("dir", "only copy\n").Git("add", "--all");
+        if (isDeleted)
+        {
+            _repository.DeleteFile("dir");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var unstage = () => StagingService.UnstageAsync(Writer, context, ["dir/c.txt"], Token);
+
+        if (isDeleted)
+        {
+            (await Should.ThrowAsync<FilesInTheWayException>(unstage)).Paths.ShouldBe(["dir"]);
+            _repository.Git("show", ":dir").ShouldBe("only copy");
+        }
+        else
+        {
+            await unstage();
+            File.ReadAllText(_repository.FullPath("dir")).ShouldBe("only copy\n");
+        }
+    }
+
+    [Fact]
+    public async Task UnstageAsync_KeepsAStagedFileWithAFolderInItsPlace()
+    {
+        _repository.WriteFile("new", "only copy\n").Git("add", "--all");
+        _repository.DeleteFile("new").WriteFile("new/other.txt", "other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<FilesInTheWayException>(() => StagingService.UnstageAsync(Writer, context, ["new"], Token));
+
+        _repository.Git("show", ":new").ShouldBe("only copy");
+    }
+
+    [Fact]
+    public async Task UnstageAsync_TakesOtherFilesAndDeletionsBesideADeletedOne()
+    {
+        _repository.WriteFile("new.txt", "only copy\n").WriteFile("a.txt", "staged\n").DeleteFile("b.txt");
+        _repository.Git("add", "--all");
+        _repository.DeleteFile("new.txt").WriteFile("a.txt", "changed since\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.UnstageAsync(Writer, context, ["a.txt", "b.txt"], Token);
+
+        Status().ShouldBe([" M a.txt", " D b.txt", "AD new.txt"]);
+    }
+
+    /// <summary>A file outside of a sparse checkout has the second mark.</summary>
+    [Theory]
+    [InlineData("--assume-unchanged")]
+    [InlineData("--skip-worktree")]
+    public async Task UnstageAsync_KeepsWhatIsStagedOfAMissingFileThatGitDoesNotShow(string mark)
+    {
+        _repository.WriteFile("dir/c.txt", "only copy\n").Git("add", "--all");
+        _repository.Git("update-index", mark, "dir/c.txt");
+        _repository.DeleteFile("dir/c.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        foreach (var path in (string[])["dir/c.txt", "dir"])
+        {
+            var refused = await Should.ThrowAsync<FilesInTheWayException>(() => StagingService.UnstageAsync(Writer, context, [path], Token));
+            refused.Paths.ShouldBe(["dir/c.txt"]);
+            refused.Kind.ShouldBe(InTheWay.StagedAndNotShown);
+        }
+
+        _repository.Git("show", ":dir/c.txt").ShouldBe("only copy");
+    }
+
+    [Fact]
+    public async Task StageAsync_KeepsAStagedFileInItsPlaceThatGitDoesNotShow()
+    {
+        _repository.WriteFile("new", "only copy\n").Git("add", "--all");
+        _repository.Git("update-index", "--assume-unchanged", "new");
+        _repository.DeleteFile("new").WriteFile("new/x.txt", "other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<FilesInTheWayException>(() => StagingService.StageAsync(Writer, context, ["new/x.txt"], Token))).Paths.ShouldBe(["new"]);
+
+        _repository.Git("show", ":new").ShouldBe("only copy");
+    }
+
+    [Theory]
+    [InlineData("b.txt", "moved.txt")]
+    [InlineData("dir/c.txt", "c.txt", "c.txt", "dir/c.txt")]
+    public async Task UnstageAsync_TakesADeletedFileWhoseContentIsInTheLastCommit(string from, string to, params string[] paths)
+    {
+        _repository.Git("mv", from, to);
+        _repository.DeleteFile(to);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.UnstageAsync(Writer, context, paths.Length > 0 ? paths : [to], Token);
+
+        _repository.Git("ls-files", "--", to).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("new", "new/x.txt", "new/x.txt")]
+    [InlineData("new/x.txt", "new", "new")]
+    [InlineData("new/deep/x.txt", "new", "a.txt", "new")]
+    public async Task StageAsync_KeepsAnotherStagedFileInItsPlace(string staged, string file, params string[] paths)
+    {
+        _repository.WriteFile(staged, "only copy\n").Git("add", "--all");
+        _repository.DeleteFile(staged);
+        if (staged != "new")
+        {
+            Directory.Delete(_repository.FullPath("new"), recursive: true);
+        }
+
+        _repository.WriteFile(file, "other\n").WriteFile("a.txt", "changed\n");
+        var before = _repository.Git("ls-files", "--stage");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => StagingService.StageAsync(Writer, context, paths, Token));
+
+        refused.Paths.ShouldBe([staged]);
+        refused.Kind.ShouldBe(InTheWay.StagedInPlace);
+        _repository.Git("ls-files", "--stage").ShouldBe(before);
+
+        await StagingService.StageAsync(Writer, context, [.. paths, staged], Token);
+
+        _repository.Git("show", ":" + file).ShouldBe("other");
+        _repository.Git("ls-files").Split('\n').ShouldNotContain(staged);
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesAFolderWithADeletedFile()
+    {
+        _repository.WriteFile("dir/new.txt", "new\n").Git("add", "--all");
+        _repository.DeleteFile("dir/new.txt").WriteFile("dir/c.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["dir/"], Token);
+
+        Status().ShouldBe(["M  dir/c.txt"]);
+    }
+
+    [Fact]
+    public async Task ADeletedFileWithStagedChangesIsGivenUpByStagingTheDeletion()
+    {
+        _repository.WriteFile("a.txt", "staged\n").WriteFile("new.txt", "new\n").Git("add", "--all");
+        _repository.DeleteFile("a.txt").DeleteFile("new.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["a.txt", "new.txt"], Token);
+        Status().ShouldBe(["D  a.txt"]);
+
+        await StagingService.UnstageAsync(Writer, context, ["a.txt"], Token);
+        Status().ShouldBe([" D a.txt"]);
+    }
+
     [Fact]
     public async Task StageAsync_IsRefusedWhileAHookIsNotTrusted()
     {

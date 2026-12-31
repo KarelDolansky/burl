@@ -59,7 +59,10 @@ export function GitHubSettings() {
   const status = account.data;
   const failure = account.error ?? signOut.error ?? cliSignIn.error ?? start.error ?? cancel.error;
   return (
-    <SettingsSection title="GitHub">
+    <SettingsSection
+      title="GitHub"
+      words={['sign in out account login', 'pull requests checks', 'GitHub CLI gh', status?.login ?? '']}
+    >
       {account.isPending && <p className="text-muted">Checking the sign-in…</p>}
       {status !== undefined && !status.enabled && (
         <p className="text-muted">GitHub access is turned off in the configuration.</p>

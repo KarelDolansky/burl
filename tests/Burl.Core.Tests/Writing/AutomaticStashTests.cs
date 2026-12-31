@@ -633,6 +633,56 @@ public sealed class AutomaticStashTests : IDisposable
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
     }
 
+    public static MatrixTheoryData<string, string> StagedVersions { get; } =
+        new(["merge commit", "merge abort", "rebase continue", "rebase skip", "rebase abort", "rebase --apply abort"], ["changed", "deleted"]);
+
+    [Theory]
+    [MemberData(nameof(StagedVersions))]
+    public async Task AStashIsKeptWhenGitDoesNotBringBackAVersionThatWasOnlyStaged(string operationAndStep, string since)
+    {
+        _repository.WriteFile("notes.txt", "notes\n").Commit("Add notes");
+        _repository.WriteFile("notes.txt", Mine).Git("add", "notes.txt");
+        if (since == "changed")
+        {
+            _repository.WriteFile("notes.txt", "later\n");
+        }
+        else
+        {
+            _repository.DeleteFile("notes.txt");
+        }
+
+        var step = operationAndStep[(operationAndStep.LastIndexOf(' ') + 1)..];
+        var operation = operationAndStep[..^(step.Length + 1)];
+        Stop(operation, "dev.key");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => EndAsync(step, context));
+
+        failure.Message.ShouldContain("'notes.txt'");
+        failure.Place.ShouldBe(StashPlace.List);
+        Stashes().ShouldBe($"{failure.Commit} autostash");
+        _repository.Git("show", $"{failure.Commit}^2:notes.txt").ShouldBe(Mine.TrimEnd());
+        Read("dev.key").ShouldBe(Stashed);
+        File.Exists(_repository.FullPath("notes.txt")).ShouldBe(since == "changed");
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("merge", "abort")]
+    [InlineData("rebase", "abort")]
+    public async Task NoStashIsLeftWhenWhatWasStagedIsBack(string operation, string step)
+    {
+        _repository.WriteFile("notes.txt", Mine).Git("add", "notes.txt");
+        Stop(operation, "dev.key");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await EndAsync(step, context);
+
+        Read("notes.txt").ShouldBe(Mine);
+        Read("dev.key").ShouldBe(Stashed);
+        Stashes().ShouldBeEmpty();
+    }
+
     /// <summary>A hook that refuses changes of the list of stashes, as a full disk or a held lock does.</summary>
     /// <param name="always">Otherwise only the first time.</param>
     private void RefuseStashes(bool always) => _repository.WriteHook("reference-transaction", $"""

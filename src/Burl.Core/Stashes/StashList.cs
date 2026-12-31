@@ -83,6 +83,17 @@ internal static partial class StashList
         throw new StashNotDroppedException("Another program changes the list of stashes all the time. Try again when it has finished.");
     }
 
+    /// <summary>Finds the files that a stash has staged with another content than in the folder.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="changed">What it has in the folder.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    internal static async Task<IReadOnlyList<string>> FindOnlyStagedAsync(WriteSession session, string stash, TreeChanges changed, CancellationToken cancellationToken)
+    {
+        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
+        return [.. staged.Contents.Except(changed.Contents).Select(content => content.Path).Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>Stable in the C locale.</summary>
     [GeneratedRegex(@"^Dropped .*\((?<commit>[0-9a-f]{40,64})\)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Dropped();
@@ -130,6 +141,10 @@ public sealed class StashNotDroppedException : Exception
     /// <summary>git applied the stash, but not all of its files are there.</summary>
     internal static StashNotDroppedException NotFound(IReadOnlyList<string> paths) => new(
         $"git applied the stash, but {FilesInTheWayException.Name(paths)} {(paths.Count == 1 ? "is" : "are")} not in the folder. The stash is still in the list. Look where git has put the changes, and delete the stash when you have them.");
+
+    /// <summary>git applied the stash and still reported a conflict, but none that it left in a file.</summary>
+    internal static StashNotDroppedException NotCertain() => new(
+        "The changes of the stash are in the working tree, but git was not sure where some files belong, because a folder was renamed. The stash is still in the list. Look at your files, and delete the stash when they are right.");
 
     /// <summary>Nobody knows whether the files are as the stash has them.</summary>
     internal static StashNotDroppedException NotCompared(Exception inner) => new(

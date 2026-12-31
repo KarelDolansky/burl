@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/queryKeys';
+import type { PushPreview } from '../api/remotes';
 import type { RepositoryStatus } from '../api/repositories';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
@@ -56,6 +57,38 @@ function renderControls(): QueryClient {
     </QueryClientProvider>,
   );
   return client;
+}
+
+function preview(changes: Partial<PushPreview> = {}): PushPreview {
+  return {
+    branch: 'topic',
+    commit: 'c'.repeat(40),
+    addresses: ['https://example.com/repo.git'],
+    fetchAddress: null,
+    state: 'Missing',
+    trackingBranch: 'origin/topic',
+    commits: {
+      count: 1,
+      latest: [{ id: 'c'.repeat(40), author: 'Alice Example', subject: 'Add the parser' }],
+    },
+    sendsTags: false,
+    ...changes,
+  };
+}
+
+/** Clicks Push for a branch without an upstream and waits for the dialog to show what it would send. */
+async function openPushDialog(): Promise<HTMLElement> {
+  const pushButton = await screen.findByRole<HTMLButtonElement>('button', { name: 'Push' });
+  await waitFor(() => {
+    expect(pushButton.disabled).toBe(false);
+  });
+  fireEvent.click(pushButton);
+  (await progressStream()).emit('ready');
+  const dialog = await screen.findByRole('alertdialog', { name: 'Push topic' });
+  await waitFor(() => {
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Push' }).disabled).toBe(false);
+  });
+  return dialog;
 }
 
 /** Records the JSON body of every call to a handler and answers with the next response. */
@@ -237,6 +270,7 @@ describe('RemoteControls', () => {
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
       [`GET /api/repos/${repoId}/remotes`]: () => json([{ name: 'backup', url: '/srv/backup.git' }]),
+      [`GET /api/repos/${repoId}/push/preview`]: () => json(preview()),
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
         () =>
@@ -250,13 +284,7 @@ describe('RemoteControls', () => {
     });
     renderControls();
 
-    const pushButton = await screen.findByRole<HTMLButtonElement>('button', { name: 'Push' });
-    await waitFor(() => {
-      expect(pushButton.disabled).toBe(false);
-    });
-    fireEvent.click(pushButton);
-    (await progressStream()).emit('ready');
-    fireEvent.click(await screen.findByRole('button', { name: 'Push and track' }));
+    fireEvent.click(within(await openPushDialog()).getByRole('button', { name: 'Push' }));
     (await progressStream()).emit('ready');
     fireEvent.click(await screen.findByRole('button', { name: 'Force push' }));
     (await progressStream()).emit('ready');
@@ -348,19 +376,134 @@ describe('RemoteControls', () => {
     ]);
   });
 
-  it('asks which remote a branch without an upstream goes to', async () => {
+  it('shows what a push to each remote sends and pushes the shown commit', async () => {
     const bodies: unknown[] = [];
+    const answers = [
+      () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: 'origin/other' }),
+      () => json({ remote: 'backup', branch: 'topic', upToDate: false }),
+    ];
     mockApi({
-      [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('topic', 'origin/other', 0, 0)),
       [`GET /api/repos/${repoId}/remotes`]: () =>
         json([
           { name: 'backup', url: '/srv/backup.git' },
           { name: 'origin', url: 'https://example.com/repo.git' },
         ]),
+      [`GET /api/repos/${repoId}/push/preview`]: ({ url }) =>
+        json(
+          new URL(url).searchParams.get('remote') === 'origin'
+            ? preview({ commits: { count: 3, latest: preview().commits?.latest ?? [] }, sendsTags: true })
+            : preview({
+                state: 'HasOthers',
+                addresses: ['/srv/one.git', '/srv/two.git'],
+                fetchAddress: '/srv/backup.git',
+                commits: { count: 0, latest: [] },
+              }),
+        ),
+      [`POST /api/repos/${repoId}/push`]: sequence(bodies, answers),
+    });
+    renderControls();
+
+    const dialog = await openPushDialog();
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Remote' }).value).toBe('origin');
+    expect(dialog.textContent).toContain('topic tracks origin/other, which has another name.');
+    expect(dialog.textContent).toContain('https://example.com/repo.git');
+    expect(dialog.textContent).toContain('The push creates it.');
+    expect(dialog.textContent).toContain('3 commits that origin did not have:');
+    expect(dialog.textContent).toContain('push.followTags');
+    expect(dialog.textContent).toContain('A branch that was deleted on origin still counts here');
+    expect(dialog.textContent).not.toContain('Burl compared');
+    expect(dialog.textContent).toContain('Nothing on origin is replaced or deleted.');
+    const listed = within(within(dialog).getByRole('list', { name: 'Commits to push' })).getAllByRole(
+      'listitem',
+    );
+    expect(listed.map((item) => item.textContent)).toEqual([
+      'cccccccAdd the parserAlice Example',
+      'and 2 commits before',
+    ]);
+
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Remote' }), {
+      target: { value: 'backup' },
+    });
+    await waitFor(() => {
+      expect(dialog.textContent).toContain('git refuses the push while it has them.');
+    });
+    expect(dialog.textContent).toContain('/srv/one.git');
+    expect(dialog.textContent).toContain('/srv/two.git');
+    expect(dialog.textContent).toContain('what was fetched from /srv/backup.git.');
+    expect(dialog.textContent).toContain('There are no new commits.');
+    expect(dialog.textContent).not.toContain('push.followTags');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Push' }));
+    (await progressStream()).emit('ready');
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(2);
+    });
+    expect(bodies[1]).toMatchObject({
+      branch: 'topic',
+      remote: 'backup',
+      commit: 'c'.repeat(40),
+      forceWithLease: false,
+    });
+  });
+
+  it('shows again what a push sends when the branch moved meanwhile', async () => {
+    const bodies: unknown[] = [];
+    let commit = 'c'.repeat(40);
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/remotes`]: () =>
+        json([
+          { name: 'fork', url: 'https://example.com/fork.git' },
+          { name: 'origin', url: 'https://example.com/repo.git' },
+        ]),
+      [`GET /api/repos/${repoId}/push/preview`]: () =>
+        json(preview({ commit, state: 'Unknown', commits: null })),
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
-        () => json({ remote: 'origin', branch: 'topic', upToDate: false }),
+        () => problem(409, 'branch-moved', 'Branch moved', { branch: 'topic' }),
+        () => json({ remote: 'fork', branch: 'topic', upToDate: false }),
       ]),
+    });
+    renderControls();
+
+    const first = await openPushDialog();
+    fireEvent.change(within(first).getByRole('combobox', { name: 'Remote' }), { target: { value: 'fork' } });
+    await waitFor(() => {
+      expect(first.textContent).toContain('Burl does not know whether fork has a branch of this name');
+    });
+    expect(first.textContent).toContain('Burl cannot tell which commits fork does not have.');
+    expect(first.textContent).not.toContain('Nothing was pushed');
+    commit = 'd'.repeat(40);
+    fireEvent.click(within(first).getByRole('button', { name: 'Push' }));
+    (await progressStream()).emit('ready');
+
+    const again = await screen.findByText(/Nothing was pushed: the branch has changed/);
+    const dialog = again.closest<HTMLElement>('[role=alertdialog]');
+    expect(dialog).not.toBeNull();
+    const button = within(dialog as HTMLElement).getByRole<HTMLButtonElement>('button', { name: 'Push' });
+    await waitFor(() => {
+      expect(button.disabled).toBe(false);
+    });
+    fireEvent.click(button);
+    (await progressStream()).emit('ready');
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(3);
+    });
+    expect(bodies[1]).toMatchObject({ remote: 'fork', commit: 'c'.repeat(40) });
+    expect(bodies[2]).toMatchObject({ remote: 'fork', commit: 'd'.repeat(40) });
+  });
+
+  it('pushes nothing while it cannot say what the push sends', async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/remotes`]: () =>
+        json([{ name: 'origin', url: 'https://example.com/repo.git' }]),
+      [`GET /api/repos/${repoId}/push/preview`]: () =>
+        problem(422, 'git-refused', 'The history cannot be read'),
+      [`POST /api/repos/${repoId}/push`]: () =>
+        problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
     });
     renderControls();
 
@@ -370,14 +513,9 @@ describe('RemoteControls', () => {
     });
     fireEvent.click(pushButton);
     (await progressStream()).emit('ready');
-    await screen.findByRole('alertdialog', { name: 'Push topic' });
-    expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Remote' })).value).toBe('origin');
-    fireEvent.click(screen.getByRole('button', { name: 'Push and track' }));
-    (await progressStream()).emit('ready');
 
-    await waitFor(() => {
-      expect(bodies).toHaveLength(2);
-    });
-    expect(bodies[1]).toMatchObject({ branch: 'topic', remote: 'origin', forceWithLease: false });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Push topic' });
+    await within(dialog).findByText('The history cannot be read');
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Push' }).disabled).toBe(true);
   });
 });

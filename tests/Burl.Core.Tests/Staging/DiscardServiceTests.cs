@@ -74,6 +74,22 @@ public sealed class DiscardServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
     }
 
+    [Theory]
+    [InlineData("a.txt", " M a.txt")]
+    [InlineData("new.txt", "?? new.txt")]
+    public async Task DiscardAsync_BringsBackADeletedFileThatIsOnlyStaged(string file, string unstaged)
+    {
+        _repository.WriteFile(file, "only copy\n").Git("add", "--all");
+        _repository.DeleteFile(file);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await DiscardService.DiscardAsync(_writer, Backups(), context, [file], withoutBackup: false, Token);
+        await StagingService.UnstageAsync(_writer, context, [file], Token);
+
+        File.ReadAllText(_repository.FullPath(file)).ShouldBe("only copy\n");
+        _repository.Git("status", "--porcelain").ShouldBe(unstaged);
+    }
+
     [Fact]
     public async Task DiscardAsync_ANameWithABackslashIsNotAPathInADirectory()
     {

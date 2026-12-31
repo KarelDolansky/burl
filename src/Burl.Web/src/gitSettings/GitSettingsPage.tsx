@@ -10,25 +10,19 @@ import type {
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories, type RepositoryInfo } from '../api/repositories';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
+import { SettingsSearchField } from '../settings/SettingsSearchField';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon } from '../ui/icons';
+import { searcher } from '../ui/searcher';
+import { useScrollToTop } from '../ui/useScrollToTop';
 import { visibleText } from '../ui/visibleText';
 import { AllSettings } from './AllSettings';
 import { ChangeNotice, type LastChange } from './ChangeNotice';
 import { gitSettingsQuery } from './gitSettingsQuery';
 import { ScopeSwitch } from './ScopeSwitch';
 import { SettingRow } from './SettingRow';
-import { choiceText, settingGroups, settingTexts, strongerThan } from './settingTexts';
+import { choiceText, searchTexts, settingGroups, strongerThan } from './settingTexts';
 import { gitSettingWriteKey, useGitSettingWrite } from './useGitSettingWrite';
-
-/** Whether a setting has every word of a search in one of its texts. */
-function searcher(search: string): (...texts: (string | null)[]) => boolean {
-  const words = search.toLowerCase().split(/\s+/);
-  return (...texts) => {
-    const all = texts.join('\n').toLowerCase();
-    return words.every((word) => all.includes(word));
-  };
-}
 
 /**
  * The settings of git (`/git-settings`), for all repositories of the user or, with `?repo=`, as they hold in an open
@@ -38,7 +32,7 @@ export function GitSettingsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => params.get('search') ?? '');
   const searchField = useRef<HTMLInputElement>(null);
   const [lastChanges, setLastChanges] = useState<Readonly<Record<string, LastChange | null>>>({});
   const isWriting = useIsMutating({ mutationKey: gitSettingWriteKey }) > 0;
@@ -85,17 +79,7 @@ export function GitSettingsPage() {
             <CloseIcon />
           </button>
         </div>
-        <input
-          ref={searchField}
-          type="search"
-          aria-label="Search the settings"
-          placeholder="Search the settings…"
-          className="h-7 rounded-ui border border-border bg-bg px-2"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-          }}
-        />
+        <SettingsSearchField ref={searchField} search={search} onSearch={setSearch} />
         {repositories.error !== null && <ErrorMessage error={repositories.error} />}
       </div>
       {(repositories.data !== undefined || scope === askedScope) && (
@@ -130,6 +114,7 @@ function Settings({
 }) {
   const repoId = repository?.id ?? null;
   const settings = useQuery(gitSettingsQuery(repoId));
+  const scroller = useScrollToTop<HTMLDivElement>(search);
   const [drafts, setDrafts] = useState<Partial<Record<EditableSettingName, string | null>>>({});
   const draft = (name: EditableSettingName, value: string | null) => {
     setDrafts((all) => ({ ...all, [name]: value }));
@@ -170,7 +155,7 @@ function Settings({
           }}
         />
       )}
-      <div className="flex w-full flex-1 justify-center overflow-y-auto">
+      <div ref={scroller} className="flex w-full flex-1 justify-center overflow-y-auto">
         <div className="flex h-fit w-full max-w-4xl flex-col gap-4 px-6 pb-8">
           {settings.error !== null && <ErrorMessage error={settings.error} />}
           {overview !== undefined && (
@@ -258,9 +243,8 @@ function Overview({
 }) {
   const isFound = searcher(search);
   const matches = ({ name, key, current }: EditableSettingState) => {
-    const { label, hint } = settingTexts[name];
     const value = current.value === null ? null : choiceText(name, current.value);
-    return isFound(label, key, current.value, value, hint ?? null);
+    return isFound(...searchTexts(name), key, current.value, value);
   };
   const isListed = ({ key, value }: ListedSetting) => isFound(key, value);
   const groups = settingGroups

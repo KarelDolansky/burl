@@ -18,9 +18,10 @@ public sealed record PullRequest(string? Branch, PullMode? Mode, string? Operati
 
 /// <param name="Branch">The branch the user saw as the current one; omit for whichever is.</param>
 /// <param name="Remote">Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream.</param>
+/// <param name="Commit">The commit that the user saw as the last one of the branch; omit for whichever is.</param>
 /// <param name="ForceWithLease">Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch.</param>
 /// <param name="OperationId">Id the client subscribed to for progress.</param>
-public sealed record PushRequest(string? Branch, string? Remote, bool? ForceWithLease, string? OperationId);
+public sealed record PushRequest(string? Branch, string? Remote, string? Commit, bool? ForceWithLease, string? OperationId);
 
 /// <param name="StoppedIn">The merge or rebase that stopped with conflicts; null when the pull completed.</param>
 public sealed record PullResponse(OperationInProgress? StoppedIn);
@@ -48,9 +49,13 @@ internal static class RemoteEndpoints
             .WithName("Pull")
             .WithDescription("Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches and remote-names-collide like fetch, names-shared like switching; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, binary-as-text, always-changed, renamed-in-case, filtered-away, commits-not-downloaded, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel.");
 
+        repo.MapGet("/push/preview", PreviewPushAsync)
+            .WithName("PreviewPush")
+            .WithDescription("What a push of the current branch to a remote would send, as far as this repository knows from the last fetch or push; asks no server. 409 branch-changed when another branch is checked out, no-current-branch when it has no commits.");
+
         repo.MapPost("/push", PushAsync)
             .WithName("Push")
-            .WithDescription("Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching.");
+            .WithDescription("Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, branch-moved when it is at another commit, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching.");
 
         return app;
     }
@@ -127,6 +132,14 @@ internal static class RemoteEndpoints
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="branch">The branch the user saw as the current one.</param>
+    /// <param name="remote">A configured remote.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<PushPreview> PreviewPushAsync(string repoId, string branch, string remote, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+        PushPreview.ReadAsync(registry.Get(repoId), branch, remote, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">Where to push and whether to replace the remote branch.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
@@ -145,6 +158,6 @@ internal static class RemoteEndpoints
         var repository = registry.Get(repoId);
         using var progress = OperationProgressStream.Publish(hub, repoId, request.OperationId);
         return await RemoteService.PushAsync(
-            writer, repository, request.Branch, request.Remote, request.ForceWithLease ?? false, progress, options.Value.NetworkTimeout, cancellationToken);
+            writer, repository, request.Branch, request.Remote, request.Commit, request.ForceWithLease ?? false, progress, options.Value.NetworkTimeout, cancellationToken);
     }
 }

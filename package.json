@@ -26,10 +26,10 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.8",
     "git-cliff": "2.14.2",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "lefthook": "2.3.3",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   }
 }

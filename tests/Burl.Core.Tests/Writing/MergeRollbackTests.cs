@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
@@ -10,7 +11,7 @@ namespace Burl.Core.Tests.Writing;
 /// <summary>git gives up a merge, resets the files and brings back the local changes, or does not.</summary>
 public sealed class MergeRollbackTests : IDisposable
 {
-    private const string Mine = "mine\n";
+    private const string Mine = "my change\n";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
     private readonly TestRepository _repository = TestRepository.Create();
 
@@ -67,6 +68,93 @@ public sealed class MergeRollbackTests : IDisposable
         failure.Output.ShouldContain("held/merged.txt");
         Read("notes.txt").ShouldBe(Mine);
         Stashes().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ChangesThatGitDoesNotSee_ArePutBack()
+    {
+        _repository.Git("update-index", "--assume-unchanged", "notes.txt");
+        _repository.WriteFile("notes.txt", Mine);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(_repository.FullPath("notes.txt"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        using var held = HoldFolderOnceGitWrites();
+
+        var failure = await Should.ThrowAsync<FilesNotWrittenException>(MergeAsync);
+
+        failure.Output.ShouldContain("held/merged.txt");
+        Read("notes.txt").ShouldBe(Mine);
+        _repository.Git("ls-files", "-v", "notes.txt").ShouldBe("h notes.txt");
+        Directory.GetFiles(_repository.Path).Select(Path.GetFileName).Order().ShouldBe(["a.txt", "main.txt", "notes.txt"]);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(_repository.FullPath("notes.txt")).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangesThatGitDoesNotSee_AreNamedWhenTheyCannotBePutBack(bool isStashedToo)
+    {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not reset the files.");
+        _repository.Git("update-index", "--assume-unchanged", "notes.txt");
+        _repository.WriteFile("notes.txt", Mine);
+        if (isStashedToo)
+        {
+            _repository.WriteFile("main.txt", Mine).WriteFile("held/notes.txt", Mine);
+        }
+
+        using var held = HoldFolderOnceGitWrites();
+        using var runner = new ObservedGitRunner(Runners.Create()) { FailsStreaming = request => request.Arguments is ["cat-file", "blob", _] };
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path, runner);
+
+        var failure = await Should.ThrowAsync<MarkedFilesResetException>(() =>
+            OperationService.MergeAsync(Writers.CreateTrusting(), context, "main", "refs/heads/topic", Timeout, Token));
+
+        Read("notes.txt").ShouldBe("base\n");
+        var copy = Regex.Match(failure.Message, "'notes.txt'.*'git cat-file blob ([0-9a-f]+)'").Groups[1].Value;
+        _repository.Git("cat-file", "blob", copy).ShouldBe(Mine.TrimEnd());
+        failure.InnerException.ShouldBeOfType(isStashedToo ? typeof(ChangesPutAsideException) : typeof(FilesNotWrittenException));
+        failure.Message.ShouldEndWith(failure.InnerException!.Message);
+    }
+
+    [Fact]
+    public async Task AMergeIsNotStarted_WhenChangesThatGitDoesNotSeeCannotBeCopied()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The rights of a folder do not stop its owner there.");
+            return;
+        }
+
+        HeldFile.SkipForRoot();
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not reset the files.");
+        _repository.Git("update-index", "--assume-unchanged", "notes.txt");
+        _repository.WriteFile("notes.txt", Mine);
+        var objects = _repository.FullPath(".git/objects");
+        var folders = Directory.GetDirectories(objects).Append(objects).ToList();
+        foreach (var folder in folders)
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        try
+        {
+            (await Should.ThrowAsync<MarkedFilesChangedException>(MergeAsync)).Paths.ShouldBe(["notes.txt"]);
+        }
+        finally
+        {
+            foreach (var folder in folders)
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        Read("notes.txt").ShouldBe(Mine);
+        _repository.Git("log", "-1", "--format=%s").ShouldBe("Main");
     }
 
     [Theory]

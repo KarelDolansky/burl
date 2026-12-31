@@ -286,7 +286,10 @@ describe('CommitBox', () => {
   });
 
   it('keeps the draft over the merge message', () => {
-    sessionStorage.setItem(`burl.commit-draft.${repoId}`, 'My own words');
+    sessionStorage.setItem(
+      `burl.commit-draft.${repoId}`,
+      JSON.stringify({ message: 'My own words', amendment: null }),
+    );
     renderBox({ kind: 'Merge', isRead: true, message: "Merge branch 'feature'", waiting: false });
 
     expect(message().value).toBe('My own words');
@@ -429,7 +432,10 @@ describe('CommitBox', () => {
       results[1]?.(committed);
     });
     expect(message().value).toBe('Third');
-    expect(sessionStorage.getItem(`burl.commit-draft.${repoId}`)).toBe('Third');
+    expect(JSON.parse(sessionStorage.getItem(`burl.commit-draft.${repoId}`) ?? '')).toEqual({
+      message: 'Third',
+      amendment: null,
+    });
   });
 
   it('stays empty when the merge message is deleted', () => {

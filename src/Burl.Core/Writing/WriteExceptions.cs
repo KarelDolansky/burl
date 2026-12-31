@@ -147,14 +147,27 @@ public sealed class ChangesPutAsideException : Exception
     }
 
     /// <summary>git brought them back, but Burl cannot tell whether they are as they were.</summary>
-    internal static ChangesPutAsideException NotCompared(string commit, StashPlace place, string reason, Exception? inner) => new(
+    internal static ChangesPutAsideException NotCompared(string commit, StashPlace place, string reason, IReadOnlyList<string> onlyStaged, Exception? inner) => new(
         $"git brought back the changes that it had put aside, but Burl could not compare them with what they were: {reason.TrimEnd('.')}. "
         + (place == StashPlace.List
             ? "The newest stash, 'autostash', has them too. Look at your files, and delete the stash when they are right."
-            : $"The commit {commit} has them too, but it is not in the list of stashes. Run 'git stash store {commit}' to keep it, and look at your files."),
+            : $"The commit {commit} has them too, but it is not in the list of stashes. Run 'git stash store {commit}' to keep it, and look at your files.")
+        + (onlyStaged.Count == 0 ? string.Empty : $" Nothing else has the staged {VersionOf(onlyStaged)}."),
         commit,
         place,
         inner);
+
+    /// <summary>git brought them back, but not what was staged of the same files with another content.</summary>
+    internal static ChangesPutAsideException WithoutStaged(string commit, StashPlace place, IReadOnlyList<string> paths, Exception? inner) => new(
+        $"git brought back the changes that it had put aside, but not the staged {VersionOf(paths)}, which had another content. "
+        + (place == StashPlace.List
+            ? "Only the newest stash, 'autostash', has that. Delete the stash when you do not need it."
+            : $"Only the commit {commit} has that, and it is not in the list of stashes. Run 'git stash store {commit}' to keep it."),
+        commit,
+        place,
+        inner);
+
+    private static string VersionOf(IReadOnlyList<string> paths) => $"{(paths.Count == 1 ? "version" : "versions")} of {FilesInTheWayException.Name(paths)}";
 
     /// <summary>The stash with the changes.</summary>
     public string Commit { get; }
@@ -233,10 +246,13 @@ public sealed partial class FilesNotWrittenException : Exception
         isDone: false,
         inner);
 
-    /// <summary>Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute path or <c>.git</c>.</summary>
+    /// <summary>
+    /// Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute
+    /// path or <c>.git</c>. A file to delete that is a directory now is gone already.
+    /// </summary>
     internal static bool IsReported(string standardError) => Report().IsMatch(standardError) || FilterReport().IsMatch(standardError);
 
-    [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink '(?![^\r\n]*': Is a directory\r?$)|unlink old '|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Report();
 
     [GeneratedRegex(@"(?:^|\r)(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]

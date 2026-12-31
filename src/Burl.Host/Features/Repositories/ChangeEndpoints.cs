@@ -19,11 +19,11 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/stage", StageAsync)
             .WithName("StagePaths")
-            .WithDescription("Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart, or a tracked file under a new name that differs only in that, or when they are links that the working tree has as text files (core.symlinks=false) and their new content is no path.");
+            .WithDescription("Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 files-in-the-way with the paths when a file is in place of a folder, or the other way round, and git would drop another staged file with it that the folder does not have any more; nothing is staged then. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart, or a tracked file under a new name that differs only in that, or when they are links that the working tree has as text files (core.symlinks=false) and their new content is no path.");
 
         repo.MapPost("/unstage", UnstageAsync)
             .WithName("UnstagePaths")
-            .WithDescription("Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. 409 head-unreadable like the status.");
+            .WithDescription("Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. 409 files-in-the-way with the paths when a file was deleted after it was staged, because what is staged is its only copy, 409 head-unreadable like the status.");
 
         repo.MapPost("/stage-lines", StageLinesAsync)
             .WithName("StageLines")
@@ -31,7 +31,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/unstage-lines", UnstageLinesAsync)
             .WithName("UnstageLines")
-            .WithDescription("Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines.");
+            .WithDescription("Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines, and 409 files-in-the-way like unstage.");
 
         repo.MapPost("/discard", DiscardAsync)
             .WithName("DiscardChanges")
@@ -79,24 +79,31 @@ internal static class ChangeEndpoints
     /// <param name="request">The message and the commit to replace.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="drafts">Holds the message while it is written.</param>
     /// <param name="options">Time limit of hooks.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<CommitResult> CommitAsync(
+    private static async Task<CommitResult> CommitAsync(
         string repoId,
         CommitRequest request,
         RepositoryRegistry registry,
         RepositoryWriter writer,
+        CommitDraftStore drafts,
         IOptions<GitOptions> options,
-        CancellationToken cancellationToken) =>
-        CommitService.CommitAsync(
+        CancellationToken cancellationToken)
+    {
+        var repository = registry.Get(repoId);
+        var result = await CommitService.CommitAsync(
             writer,
-            registry.Get(repoId),
+            repository,
             request.Branch,
             request.Operation is { } operation ? new SeenOperation(operation, request.StoppedAt) : null,
             request.Message,
             request.Amends,
             options.Value.HookTimeout,
             cancellationToken);
+        await drafts.ForgetAsync(repository.Location, request.Message);
+        return result;
+    }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The paths.</param>

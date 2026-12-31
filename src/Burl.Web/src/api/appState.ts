@@ -5,6 +5,7 @@ import type { components } from './schema';
 export type RestoredTabs = components['schemas']['RestoredTabs'];
 export type SkippedTab = components['schemas']['SkippedTab'];
 export type PreviousTabs = components['schemas']['PreviousTabsResponse'];
+export type SavedTabs = components['schemas']['TabsResponse'];
 export type TabEntry = components['schemas']['TabEntry'];
 export type TabGroupEntry = components['schemas']['TabGroupEntry'];
 
@@ -35,6 +36,11 @@ export async function restorePreviousTabsAtStartup(): Promise<RestoredTabs> {
 /** Forgets the last session's tabs that were not opened again. */
 export async function forgetPreviousTabs(): Promise<void> {
   ensureOk('DELETE /api/app-state/previous-tabs', await api.DELETE('/api/app-state/previous-tabs'));
+}
+
+/** The open tabs and their groups as they were saved last in this run; none at its start. */
+export async function fetchTabs(): Promise<SavedTabs> {
+  return unwrap('GET /api/app-state/tabs', await api.GET('/api/app-state/tabs'));
 }
 
 /** Saves the open tabs, in the order shown, and their groups for the next start. */

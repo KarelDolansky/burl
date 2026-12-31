@@ -73,7 +73,7 @@ public sealed class EarlierCommitsTests : IDisposable
         HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit("main", Git("rev-parse", "HEAD"), steps, EvenIfPublished: true), Timeout, Token);
 
     private static Task<PushResult> ForcePushAsync(RepositoryContext context) =>
-        RemoteService.PushAsync(Writer, context, "main", remote: null, forceWithLease: true, progress: null, Timeout, Token);
+        RemoteService.PushAsync(Writer, context, "main", remote: null, commit: null, forceWithLease: true, progress: null, Timeout, Token);
 
     /// <summary>Checks that the write is refused with the way out and changes nothing.</summary>
     private async Task RefusesAsync(string missingBefore, Func<Task> write)
@@ -155,6 +155,20 @@ public sealed class EarlierCommitsTests : IDisposable
         Git("status", "--porcelain").ShouldBeEmpty();
     }
 
+    /// <summary>git compares with the last fetched commit of the branch also when a fetch leaves the branch out.</summary>
+    [Fact]
+    public async Task PushAsync_DoesNotReplaceTheHistoryOfABranchThatAFetchLeavesOut()
+    {
+        await using var context = await CloneAsync("--depth", "1");
+        Git("config", "--add", "remote.origin.fetch", "^refs/heads/ma*");
+        Git("commit", "--quiet", "--amend", "--message", "Amended in a terminal");
+
+        await Should.ThrowAsync<EarlierCommitsMissingException>(() =>
+            RemoteService.PushAsync(Writer, context, "main", "origin", commit: null, forceWithLease: true, progress: null, Timeout, Token));
+
+        RemoteMain().ShouldBe(_four);
+    }
+
     [Fact]
     public async Task PushAsync_DoesNotReplaceTheHistoryThatTheCloneDoesNotHave()
     {
@@ -171,7 +185,7 @@ public sealed class EarlierCommitsTests : IDisposable
 
         Git("reset", "--quiet", "--soft", _four[..7]);
         Git("commit", "--quiet", "--message", "Again");
-        await RemoteService.PushAsync(Writer, context, "main", remote: null, forceWithLease: false, progress: null, Timeout, Token);
+        await RemoteService.PushAsync(Writer, context, "main", remote: null, commit: null, forceWithLease: false, progress: null, Timeout, Token);
         GitCli.Expect(_remote, null, "log", "--format=%s", "main").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["Again", "Four", "Three", "Two", "One"]);
         Git("ls-files", "new.txt").ShouldBe("new.txt");
     }
@@ -186,7 +200,7 @@ public sealed class EarlierCommitsTests : IDisposable
 
         await AmendAsync(context, first);
         var rejected = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, "main", remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, "main", remote: null, commit: null, forceWithLease: false, progress: null, Timeout, Token));
         rejected.Replaced.ShouldNotBeNull().IsWholeBranch.ShouldBeTrue();
         await ForcePushAsync(context);
 

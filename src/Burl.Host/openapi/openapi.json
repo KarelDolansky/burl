@@ -904,6 +904,25 @@
       }
     },
     "/api/app-state/tabs": {
+      "get": {
+        "tags": [
+          "App state"
+        ],
+        "description": "The open tabs as they were saved last in this run, for a page that is loaded again; none at the start of a run.",
+        "operationId": "GetTabs",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TabsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "App state"
@@ -932,7 +951,7 @@
         "tags": [
           "Repositories"
         ],
-        "description": "The repositories open in this session, in the order they were opened.",
+        "description": "The repositories open in this session, in the order they were opened unless they were put in another one.",
         "operationId": "ListRepositories",
         "responses": {
           "200": {
@@ -947,6 +966,30 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/repos/order": {
+      "put": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Puts the open repositories in the given order, which is that of the tabs. Those that are not named keep their places, and ids that are not open any more do not count.",
+        "operationId": "OrderRepositories",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRepositoriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -2099,7 +2142,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart, or a tracked file under a new name that differs only in that, or when they are links that the working tree has as text files (core.symlinks=false) and their new content is no path.",
+        "description": "Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 files-in-the-way with the paths when a file is in place of a folder, or the other way round, and git would drop another staged file with it that the folder does not have any more; nothing is staged then. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart, or a tracked file under a new name that differs only in that, or when they are links that the working tree has as text files (core.symlinks=false) and their new content is no path.",
         "operationId": "StagePaths",
         "parameters": [
           {
@@ -2133,7 +2176,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. 409 head-unreadable like the status.",
+        "description": "Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. 409 files-in-the-way with the paths when a file was deleted after it was staged, because what is staged is its only copy, 409 head-unreadable like the status.",
         "operationId": "UnstagePaths",
         "parameters": [
           {
@@ -2201,7 +2244,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines.",
+        "description": "Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines, and 409 files-in-the-way like unstage.",
         "operationId": "UnstageLines",
         "parameters": [
           {
@@ -2444,6 +2487,69 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/commit-draft": {
+      "get": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "The commit message being written in this working tree, and the commit it amends, as they were saved last; also after a restart of Burl.",
+        "operationId": "GetCommitDraft",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitDraft"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Saves the commit message being written for a restart of Burl; one without a message and an amendment removes what is saved.",
+        "operationId": "SaveCommitDraft",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -3003,12 +3109,59 @@
         }
       }
     },
+    "/api/repos/{repoId}/push/preview": {
+      "get": {
+        "tags": [
+          "Remotes"
+        ],
+        "description": "What a push of the current branch to a remote would send, as far as this repository knows from the last fetch or push; asks no server. 409 branch-changed when another branch is checked out, no-current-branch when it has no commits.",
+        "operationId": "PreviewPush",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "remote",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/push": {
       "post": {
         "tags": [
           "Remotes"
         ],
-        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching.",
+        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, branch-moved when it is at another commit, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching.",
         "operationId": "Push",
         "parameters": [
           {
@@ -3215,7 +3368,7 @@
         "tags": [
           "Stashes"
         ],
-        "description": "Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored, with git before 2.98 also while anything else is staged; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 binary-as-text with the paths when it applied, but git damaged binary files that .gitattributes calls text, and it is still in the list; 409 always-changed with the paths when it is not applied, because git takes these files for changed whatever they have; 409 renamed-in-case with the paths when it is not applied, because without restoreIndex git would have these files under two names that the disk does not tell apart; 409 stash-not-dropped when it applied and is still in the list, also because a file is not there, has other line endings that git does not see, or could not be compared; 404 stash-not-found.",
+        "description": "Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored, because a file has other changes, or with git before 2.98 while anything else is staged; 409 stash-files-in-the-way when its untracked files exist already; 409 local-changes-in-the-way with the paths when it writes files with local changes and also has untracked files, or git is older than 2.37; nothing is applied then; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 binary-as-text with the paths when it applied, but git damaged binary files that .gitattributes calls text, and it is still in the list; 409 always-changed with the paths when it is not applied, because git takes these files for changed whatever they have; 409 renamed-in-case with the paths when it is not applied, because without restoreIndex git would have these files under two names that the disk does not tell apart; 409 stash-not-dropped when it applied and is still in the list, also because a file is not there, has other line endings that git does not see, or could not be compared; 404 stash-not-found.",
         "operationId": "ApplyStash",
         "parameters": [
           {
@@ -3355,7 +3508,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text, always-changed, renamed-in-case and filtered-away like a stash when git may have to put local changes aside; binary-as-text also after a merge that is done, when git damaged the changes that it brought back, and a stash has them as they were, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, or Burl could not find out whether they came back as they were, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.",
+        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 marked-files-reset when git gave up the merge and reset such files, and they could not be put back: the message says where their changes are, 409 binary-as-text, always-changed, renamed-in-case and filtered-away like a stash when git may have to put local changes aside; binary-as-text also after a merge that is done, when git damaged the changes that it brought back, and a stash has them as they were, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, or without a version that was only staged, or Burl could not find out whether they came back as they were, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.",
         "operationId": "Merge",
         "parameters": [
           {
@@ -3515,7 +3668,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
+        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
         "operationId": "CherryPick",
         "parameters": [
           {
@@ -3597,7 +3750,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 binary-as-text like merge, before the write when git would damage the changes that it has put aside; 409 changes-put-aside like merge. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success.",
+        "description": "Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 binary-as-text like merge, before the write when git would damage the changes that it has put aside; 409 changes-put-aside like merge. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success.",
         "operationId": "ContinueOperation",
         "parameters": [
           {
@@ -3638,7 +3791,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on, operation-damaged, binary-as-text and changes-put-aside like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge.",
+        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on, operation-damaged, binary-as-text and changes-put-aside like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way and operation-stopped like merge.",
         "operationId": "SkipCommit",
         "parameters": [
           {
@@ -5103,6 +5256,34 @@
         },
         "description": "A repository-local config variable that makes git run a program."
       },
+      "CommitAmendment": {
+        "required": [
+          "commit",
+          "fills",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "maxLength": 64,
+            "type": "string",
+            "description": "Full id of the commit to replace; the choice ends when HEAD is another one."
+          },
+          "fills": {
+            "type": "boolean",
+            "description": "The message of the commit is still to be read and filled in."
+          },
+          "message": {
+            "maxLength": 1048576,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The message that was filled in."
+          }
+        },
+        "description": "The user's choice to amend."
+      },
       "CommitChecks": {
         "required": [
           "commit",
@@ -5225,6 +5406,35 @@
         },
         "description": "One commit with its message, people, signature and changed files."
       },
+      "CommitDraft": {
+        "required": [
+          "message",
+          "amendment"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "maxLength": 1048576,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The message; null when nothing is written."
+          },
+          "amendment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The commit that the next one replaces; null when it adds one.",
+                "$ref": "#/components/schemas/CommitAmendment"
+              }
+            ]
+          }
+        },
+        "description": "What the user has written for the next commit."
+      },
       "CommitFileChange": {
         "required": [
           "type",
@@ -5277,6 +5487,28 @@
           }
         },
         "description": "A file that changed between two commits (a commit and its first parent, or the two sides of a comparison)."
+      },
+      "CommitList": {
+        "required": [
+          "count",
+          "latest"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many there are.",
+            "format": "int64"
+          },
+          "latest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedCommit"
+            },
+            "description": "The newest of them, newest first."
+          }
+        },
+        "description": "Commits that a push takes to the remote, or away from it."
       },
       "CommitMessageHelp": {
         "required": [
@@ -7279,6 +7511,26 @@
           }
         }
       },
+      "ListedCommit": {
+        "required": [
+          "id",
+          "author",
+          "subject"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "description": "A commit in a CommitList."
+      },
       "ListedSetting": {
         "required": [
           "key",
@@ -7622,6 +7874,21 @@
               "string"
             ],
             "description": "Full id of the commit it was shown to have stopped at; omit when none was."
+          }
+        }
+      },
+      "OrderRepositoriesRequest": {
+        "required": [
+          "repoIds"
+        ],
+        "type": "object",
+        "properties": {
+          "repoIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of open repositories, from the first tab to the last."
           }
         }
       },
@@ -8121,10 +8388,75 @@
           }
         }
       },
+      "PushPreview": {
+        "required": [
+          "branch",
+          "commit",
+          "addresses",
+          "fetchAddress",
+          "state",
+          "trackingBranch",
+          "commits",
+          "sendsTags"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "The branch; it has the same name on the remote."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Full id of its last commit, which the push takes to be sure that nothing else is sent."
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens."
+          },
+          "fetchAddress": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where git fetches from, when it pushes to another address too: what is known of the remote comes from there. Else null."
+          },
+          "state": {
+            "description": "What the remote had.",
+            "$ref": "#/components/schemas/RemoteBranchState"
+          },
+          "trackingBranch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Short name of the branch that stands for the remote one here; null when the configuration has none."
+          },
+          "commits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The commits that the remote branch, or a remote without that branch, did not have; null when git cannot tell. Branches that\nwere deleted on the remote count as there until they are pruned here.",
+                "$ref": "#/components/schemas/CommitList"
+              }
+            ]
+          },
+          "sendsTags": {
+            "type": "boolean",
+            "description": "git also sends the annotated tags in the history of the branch (`push.followTags`)."
+          }
+        },
+        "description": "What a push of the current branch to a remote would do. It only reads this repository and asks no server."
+      },
       "PushRequest": {
         "required": [
           "branch",
           "remote",
+          "commit",
           "forceWithLease",
           "operationId"
         ],
@@ -8143,6 +8475,13 @@
               "string"
             ],
             "description": "Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream."
+          },
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit that the user saw as the last one of the branch; omit for whichever is."
           },
           "forceWithLease": {
             "type": [
@@ -8260,6 +8599,16 @@
           }
         },
         "description": "The commit a ref points at."
+      },
+      "RemoteBranchState": {
+        "enum": [
+          "Unknown",
+          "Missing",
+          "Behind",
+          "Same",
+          "HasOthers"
+        ],
+        "description": "What a remote had of a branch when this repository heard of it the last time."
       },
       "RemoteInfo": {
         "required": [
@@ -9622,6 +9971,30 @@
           }
         },
         "description": "The open tabs in the order shown."
+      },
+      "TabsResponse": {
+        "required": [
+          "tabs",
+          "groups"
+        ],
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TabEntry"
+            },
+            "description": "One entry per tab."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TabGroupEntry"
+            },
+            "description": "The groups that the tabs name."
+          }
+        },
+        "description": "Open tabs and their groups."
       },
       "TakeSideRequest": {
         "required": [

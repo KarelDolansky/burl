@@ -15,7 +15,7 @@ import {
 import { serverOf } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useRestoreTabs } from '../tabs/useRestoreTabs';
-import { useIsRestoringTabs, useStartupSettled } from '../tabs/useTabSession';
+import { useIsRestoringTabs, useStartupSettled, useTabSession } from '../tabs/useTabSession';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
 import { AppVersion } from './AppVersion';
@@ -249,6 +249,7 @@ function LastSession({ disabled }: { disabled: boolean }) {
 export function StartPage() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const open = useOpenRepository();
+  const session = useTabSession();
   const [path, setPath] = useState('');
   const pick = useMutation({
     mutationFn: pickFolder,
@@ -288,13 +289,15 @@ export function StartPage() {
     handledLocation.current = location.key;
     void navigate(location.pathname, { replace: true, state: null });
     if (request.kind === 'reopen') {
-      openPath({ path: request.path, view: request.view, replace: true });
+      for (const { path: closed, view } of session.takeReopening()) {
+        openPath({ path: closed, view, replace: true });
+      }
     } else if (canPickFolder) {
       pickAndOpen();
     } else {
       pathField.current?.focus();
     }
-  }, [request, canPickFolder, location.key, location.pathname, navigate, openPath, pickAndOpen]);
+  }, [request, canPickFolder, location.key, location.pathname, navigate, openPath, pickAndOpen, session]);
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();

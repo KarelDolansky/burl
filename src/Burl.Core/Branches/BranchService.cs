@@ -236,7 +236,7 @@ public static partial class BranchService
             var commit = await EnsureBranchAsync(session, branch, token);
             if (unmergedCommit is not null && commit != unmergedCommit)
             {
-                throw new BranchMovedException(branch);
+                throw new BranchMovedException(branch, "deleted");
             }
 
             await SharedRefFiles.EnsureNotCheckedOutOtherwiseAsync(session, Heads + branch, token);
@@ -410,9 +410,11 @@ public sealed class BranchNotMergedException(string branch, string commit, strin
     public string Output => output;
 }
 
-/// <summary>The branch got or lost commits after the user agreed to delete it.</summary>
-public sealed class BranchMovedException(string branch)
-    : Exception($"The branch '{branch}' has moved to another commit since, so it was not deleted. Look at it again first.")
+/// <summary>The branch got or lost commits after the user agreed to delete or push it.</summary>
+/// <param name="branch">The branch.</param>
+/// <param name="notDone">What was not done to it.</param>
+public sealed class BranchMovedException(string branch, string notDone)
+    : Exception($"The branch '{branch}' has moved to another commit since, so it was not {notDone}. Look at it again first.")
 {
     public string Branch => branch;
 }

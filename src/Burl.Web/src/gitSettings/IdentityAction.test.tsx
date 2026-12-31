@@ -119,7 +119,9 @@ describe('IdentityAction', () => {
     fireEvent.keyDown(dialog.getByLabelText('E-mail'), { key: 'Enter' });
 
     const saved = await screen.findByText('Your name and e-mail are set now. Try it again.');
-    expect(document.activeElement).toBe(saved);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(saved);
+    });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(writes).toEqual([
       {

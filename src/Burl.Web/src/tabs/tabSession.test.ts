@@ -62,7 +62,7 @@ describe('TabSession groups', () => {
     const session = new TabSession();
 
     const first = session.createGroup('r1');
-    session.addToGroup('r2', first);
+    session.regroup([{ repoId: 'r2', groupId: first }]);
     const second = session.createGroup('r3');
 
     const layout = session.layout();
@@ -75,7 +75,7 @@ describe('TabSession groups', () => {
   it('ignores a tab added to an unknown group', () => {
     const session = new TabSession();
 
-    session.addToGroup('r1', 'missing');
+    session.regroup([{ repoId: 'r1', groupId: 'missing' }]);
 
     expect(session.layout().membership.size).toBe(0);
   });
@@ -83,7 +83,7 @@ describe('TabSession groups', () => {
   it('drops a group when its last tab leaves or closes', () => {
     const session = new TabSession();
     const id = session.createGroup('r1');
-    session.addToGroup('r2', id);
+    session.regroup([{ repoId: 'r2', groupId: id }]);
 
     session.removeFromGroup('r1');
     expect(session.layout().groups.has(id)).toBe(true);
@@ -98,7 +98,7 @@ describe('TabSession groups', () => {
     const first = session.createGroup('r1');
     const second = session.createGroup('r2');
 
-    session.addToGroup('r1', second);
+    session.regroup([{ repoId: 'r1', groupId: second }]);
 
     expect(session.layout().groups.has(first)).toBe(false);
     expect(session.layout().membership.get('r1')).toBe(second);
@@ -118,7 +118,7 @@ describe('TabSession groups', () => {
   it('ungroups and keeps the tabs out of any group', () => {
     const session = new TabSession();
     const id = session.createGroup('r1');
-    session.addToGroup('r2', id);
+    session.regroup([{ repoId: 'r2', groupId: id }]);
 
     session.ungroup(id);
 
@@ -150,5 +150,18 @@ describe('TabSession groups', () => {
       ['r3', 'restored'],
     ]);
     expect([...layout.groups.values()].map((group) => group.name)).toEqual(['', 'Restored']);
+  });
+
+  it('names every closed tab that is asked for again once', () => {
+    const session = new TabSession();
+    session.rememberClosed({ path: '/work/one', view: 'history' });
+    session.rememberClosed({ path: '/work/two', view: undefined });
+
+    expect(session.reopenClosed()).toBe(true);
+    expect(session.reopenClosed()).toBe(true);
+    expect(session.reopenClosed()).toBe(false);
+
+    expect(session.takeReopening().map((tab) => tab.path)).toEqual(['/work/two', '/work/one']);
+    expect(session.takeReopening()).toEqual([]);
   });
 });

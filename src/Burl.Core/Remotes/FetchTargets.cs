@@ -17,7 +17,7 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
 
     public static FetchTargets Of(IReadOnlyList<ConfigEntry> config, string remote)
     {
-        var refspecs = config.Where(entry => entry.Key == $"remote.{remote}.fetch").Select(entry => entry.Value).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var refspecs = RefspecsOf(config, remote).Distinct(StringComparer.Ordinal).ToList();
         var targets = refspecs.ToDictionary(refspec => refspec, TargetOf, StringComparer.Ordinal);
         var prunes = Prunes(config, remote);
         var tracking = refspecs.Where(refspec => targets[refspec]?.StartsWith(RemoteBranches, StringComparison.Ordinal) == true).ToList();
@@ -31,11 +31,23 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
     /// <param name="config">The configuration.</param>
     /// <param name="remote">The remote.</param>
     /// <param name="branch">The full name of the branch there.</param>
-    /// <returns>The full name of the ref; null when the configuration has no place for the branch.</returns>
+    /// <returns>The full name of the ref, also when a fetch leaves the branch out; null when the configuration has no place for the branch.</returns>
     public static string? TrackingRefOf(IReadOnlyList<ConfigEntry> config, string remote, string branch) =>
-        config.Where(entry => entry.Key == $"remote.{remote}.fetch" && entry.Value is not null)
-            .Select(entry => TrackingRefBy(entry.Value!, branch))
-            .FirstOrDefault(tracking => tracking is not null);
+        RefspecsOf(config, remote).Select(refspec => TrackingRefBy(refspec, branch)).FirstOrDefault(tracking => tracking is not null);
+
+    /// <summary>Whether a refspec such as <c>^refs/heads/old</c> leaves a branch of the remote out, so a fetch does not move its ref here.</summary>
+    /// <param name="config">The configuration.</param>
+    /// <param name="remote">The remote.</param>
+    /// <param name="branch">The full name of the branch there.</param>
+    public static bool LeavesOut(IReadOnlyList<ConfigEntry> config, string remote, string branch) =>
+        RefspecsOf(config, remote).Any(refspec => refspec.StartsWith('^') && MatchOf(refspec[1..], branch) is not null);
+
+    /// <summary>The names or patterns in <c>refs/remotes/</c> of all that a fetch gets from the remote.</summary>
+    public static IEnumerable<string> TrackingOf(IReadOnlyList<ConfigEntry> config, string remote) =>
+        Of(config, remote).Tracking.Where(refspec => !refspec.StartsWith('^')).Select(TargetOf).OfType<string>();
+
+    private static IEnumerable<string> RefspecsOf(IReadOnlyList<ConfigEntry> config, string remote) =>
+        config.Where(entry => entry.Key == $"remote.{remote}.fetch").Select(entry => entry.Value).OfType<string>();
 
     private static string? TrackingRefBy(string refspec, string branch)
     {
@@ -44,17 +56,22 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
             return null;
         }
 
-        var source = refspec[..refspec.LastIndexOf(':')].TrimStart('+');
-        if (source.IndexOf('*', StringComparison.Ordinal) is not (>= 0 and var star))
+        return MatchOf(refspec[..refspec.LastIndexOf(':')].TrimStart('+'), branch) is { } match ? target.Replace("*", match, StringComparison.Ordinal) : null;
+    }
+
+    /// <summary>What the star of a pattern stands for in a name, empty for a pattern without one; null when the name does not match.</summary>
+    private static string? MatchOf(string pattern, string name)
+    {
+        if (pattern.IndexOf('*', StringComparison.Ordinal) is not (>= 0 and var star))
         {
-            return source == branch ? target : null;
+            return pattern == name ? "" : null;
         }
 
-        var (before, after) = (source[..star], source[(star + 1)..]);
-        return branch.Length >= before.Length + after.Length
-            && branch.StartsWith(before, StringComparison.Ordinal)
-            && branch.EndsWith(after, StringComparison.Ordinal)
-                ? target.Replace("*", branch[before.Length..^after.Length], StringComparison.Ordinal)
+        var (before, after) = (pattern[..star], pattern[(star + 1)..]);
+        return name.Length >= before.Length + after.Length
+            && name.StartsWith(before, StringComparison.Ordinal)
+            && name.EndsWith(after, StringComparison.Ordinal)
+                ? name[before.Length..^after.Length]
                 : null;
     }
 

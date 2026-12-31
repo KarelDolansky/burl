@@ -35,6 +35,8 @@ export const queryKeys = {
   sharedIndex: (repoId: string) => ['repo', repoId, 'shared-index'] as const,
   commitMessage: (repoId: string) => ['repo', repoId, 'commit-message'] as const,
   remotes: (repoId: string) => ['repo', repoId, 'remotes'] as const,
+  pushPreview: (repoId: string, branch: string, remote: string) =>
+    ['repo', repoId, 'push-preview', branch, remote] as const,
   gitHub: (repoId: string) => ['repo', repoId, 'github'] as const,
   encodings: ['encodings'] as const,
   file: (repoId: string, rev: string, path: string, full: boolean, encoding: string | null) =>

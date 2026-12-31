@@ -298,11 +298,18 @@ for them (`SchemaReferenceIds`).
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
 - **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`
-  has no HEAD to restore from; with paths, `reset` never moves HEAD.
+  has no HEAD to restore from; with paths, `reset` never moves HEAD. When a file was deleted after it was staged, the index
+  has its only copy, and git drops it without a word. So such a file stays staged (409 `files-in-the-way`, nothing is
+  unstaged), also when only some of its lines are to be unstaged: discarding the deletion brings the file back, and staging the
+  deletion gives it up. The same goes for a missing file whose deletion git does not show, because it is outside of a sparse
+  checkout or marked with `update-index`: it has to be committed first. A file that was changed since is unstaged as git does
+  it, because the folder has it, and so is a deleted one whose content is in HEAD, for example under its old name.
 - **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
   sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
   ones, or with `--sparse`. Since 2.54 git leaves out submodules with `ignore = all` without an error, so in a repository
-  with `.gitmodules` those among the paths are staged once more with `--force`.
+  with `.gitmodules` those among the paths are staged once more with `--force`. When a file has taken the place of a folder,
+  or a folder that of a file, git takes what was staged there out of the index. If the folder does not have that file any more
+  and the user did not choose it too, nothing is staged (409 `files-in-the-way`).
 - **A thousand paths or more.** git compares every path with every index entry: 9 s to stage and 7 s to unstage 30,000
   files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
   the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:
@@ -353,6 +360,13 @@ for them (`SchemaReferenceIds`).
 - **Amending** names the commit it replaces, and the host refuses when HEAD is another one by then (409 `head-moved`,
   as for undo, reset and "Edit history"). The choice belongs to that commit: it stays when the view is left, and is
   given up, with the message it filled in, when another commit becomes the last one.
+- **The message being written** outlives a restart of Burl and a closed tab, together with the choice to amend. It is in
+  Burl's state directory (`commit-drafts`, one file per working tree, readable only by the user), never in the
+  repository. The page saves it 300 ms after a change, one save after the other (`/api/repos/{id}/commit-draft`), and
+  before a tab closes or a commit starts. A tab whose message cannot be saved stays open. What is not saved yet is also in the session storage of the page, for a reload,
+  and only until it is saved. When the message cannot be read, Burl says so and waits for the user to try again or to
+  write a new one, so an empty field does not replace it; a failed save is shown too. The commit itself removes the message that it used, so a window closed meanwhile does not bring it
+  back; a message changed since stays. One that did not change for 90 days is removed.
 - **Signing** follows the user's config (`commit.gpgSign`, `gpg.format`). When it fails because nobody unlocked the key,
   the answer says to unlock it in gpg-agent or ssh-agent, which the messages of gpg and `ssh-keygen` do not say. A merge,
   rebase or cherry-pick is then in progress (409 `operation-stopped`; a merge ends with 128, not 1). A revert is not: git
@@ -443,11 +457,26 @@ for them (`SchemaReferenceIds`).
   `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A stash
   is also refused when something stands in place of a new staged file: it has both, and cannot be applied. A merge
   that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
-  changed file (`TouchedAsync`, which counts any file that may be the target of a rename). `reset --hard` leaves changes
+  changed file (`TouchedAsync`, which also counts files that git moves: the target of a rename, and a file whose name is
+  that of a folder on the other side). `reset --hard` leaves changes
   that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
   such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
   nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy marked
-  files like the others.
+  files like the others. git can also give up a merge for a reason that nobody sees before, such as a full disk. Before a
+  merge that would reset them then, `MarkedCopies` therefore stores the files that `--assume-unchanged` hides as objects,
+  and writes back those that git has reset. A file that cannot be copied stops the merge before it starts
+  (`marked-files-changed`); when one cannot be written back, the answer says which `git cat-file blob` prints it (409
+  `marked-files-reset`).
+- **Local changes that older git replaces.** The merge of git before 2.34, and of a stash before 2.37, does not always
+  notice that a file has local changes: when one side renamed a folder and both moved a file out of it, git replaces the
+  file with that of the other side, and what the user wrote is nowhere. The strategy `recursive` does it in newer git too, until
+  2.50. So Burl looks for such files itself before a cherry-pick, revert or merge (409 `local-changes-in-the-way`), and with
+  older git also before a stash and before the rest of several commits. A rebase starts only without local changes. Which file
+  git takes for renamed depends on its version and settings, so with older git, with a stash and for changes that git does
+  not see every file counts that may be one, or may be where git puts a file of a folder that is gone on one side. Newer git
+  protects the files itself; there only the renames count that `git diff -M` finds. For a merge the files of folders that
+  may be renamed count there too, because git gives such a merge up only after it has begun, and then resets the files. When a branch
+  added and deleted about a thousand files or more, `git diff` does not look for all renames, so every new file counts.
 - **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
   list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
   operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
@@ -467,7 +496,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   settings in a pull. git also ends with success when it could not apply the changes, for example because a hook changed
   the same file, and leaves them in the list with one line on its standard error. Burl reads that line too (409
   `changes-put-aside`), but not when the changes are back with conflicts, which the status shows. Changes that are back can
-  have other line endings than before, see "Binary files in changes that git puts aside".
+  have other line endings than before, see "Binary files in changes that git puts aside". git brings them back without what
+  was staged, so a file that was staged and then changed again or deleted loses its staged content. Burl does not start an
+  operation then, but one that began on the command line can end in Burl: after `Applied autostash` it looks for such files,
+  and when there is one, it adds the stash to the list and says so (409 `changes-put-aside`).
 - **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
   resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
   fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
@@ -589,6 +621,17 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   rejection that forcing can get past, and lists the commits that it would delete from the remote (`replaced`). These are
   the ones between the local branch and the tracking ref, which is exact because the lease refuses any other state of the
   remote. Without a commit in common the list is the whole history of the remote branch, and the dialog says so.
+- **The first push of a branch** shows what it sends before it does (`GET …/push/preview`, `PushPreview`). It asks no server:
+  the state of the remote is that of the last fetch, and the dialog says so, or that nothing was fetched yet. The commits are
+  the ones that no branch of the remote has (`rev-list <commit> --not --glob=<fetch refspecs>`), or, when the branch is there
+  already, that this one does not have. A branch that was deleted on the server counts until it is pruned here, and the dialog
+  says so. The addresses come from `git remote get-url --all`, with and without `--push`, the only forms of `remote`
+  in the read allowlist, because a push can go to another address than a fetch (`pushurl`, `pushInsteadOf`) and to several;
+  what is known then is that of the fetch address, which the dialog names. Only `refs/remotes/` counts as known, and a branch
+  that a negative refspec leaves out is not known. When git cannot list the commits, for example because of a damaged ref,
+  the dialog says that and still pushes. `push.followTags` sends tags too, so the dialog names it. The answer carries the commit that was shown: when the branch is
+  at another one by then, nothing is pushed (409 `branch-moved`) and the dialog shows the new state. Without the preview
+  there is no push from the dialog.
 - **Shallow clones** (`git clone --depth`). git takes the oldest commits of such a clone for ones without a parent and
   says nothing. An amended one then has no history, and a forced push of it deletes all earlier commits from the remote; a
   revert of one deletes all of its files; a cherry-pick or rebase applies all of them. Burl reads the list of these
@@ -618,12 +661,29 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   stash was made (409 `stash-incomplete`) and not that git refused. Applying and popping restore the staged part
   (`--index`) unless the user chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and
   keep a popped stash (`conflicts: true`). A stash applied without its staged part also stays in the list when it has
-  staged another version of a file than the folder had (409 `stash-not-dropped`), because that one would be nowhere.
+  staged another version of a file than the folder had (409 `stash-not-dropped`), because that one would be nowhere, and
+  when git was not sure where files of a renamed folder belong. That is said after an apply without a drop too.
   Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/` pathspec to the commands it
   runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick or revert when it cleans
   the whole working tree, and popping the stash does not bring it back, so all changes are not stashed while one waits
-  for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at one that exists, with
-  the other changes applied already; Burl looks first and applies nothing then (409 `stash-files-in-the-way`).
+  for its commit (409 `operation-not-stashable`).
+- **git applies a stash in parts.** git restores untracked files last and stops at one that exists, with the other
+  changes applied already; Burl looks first and applies nothing then (409 `stash-files-in-the-way`). git also restores
+  them when it refuses the rest because of a file with local changes, and then they were in the way of the next try.
+  So a stash with untracked files is refused before git starts (409 `local-changes-in-the-way`) when it writes such a
+  file. The staged part comes last, and git finds only then that a file has local changes, or a folder in its place;
+  that is 409 `stash-index-conflict` before anything is applied. Before 2.98 git also restores a staged file next to a
+  folder of the same name, which leaves an index that it cannot commit, so that is the same answer.
+- **Stashes that git cannot apply, or applies with an error.** git also makes stashes that it can never apply: a new
+  file that was staged, deleted and replaced by an untracked folder, or the other way round, is in the stash next to
+  what replaced it. Burl refuses such a stash too and says how to read its files, with git before 2.34 also one whose
+  untracked files are in place of deleted ones. A file with local changes that is
+  new in the current branch or index counts only when a rename can bring the stash to it: git takes nothing for
+  renamed whose old name is still there. A file whose deletion was staged while it stayed in the folder is in the
+  stash twice, and git ends with an error although it has restored it. Older git (before 2.34) ends with the same
+  words before it has restored anything, so Burl does not go by them: the stash is applied when each of its files is
+  in the folder with its content, or staged as in the stash already. With older git such a stash is refused at once.
+  Whatever git ends with, files left in conflict are reported as conflicts.
 - **What an editor saves during a stash.** `git stash push` reads the changed files, writes each content until it is
   on the disk, and then sets the files back without another look at them. What an editor saves in between is in no file
   and in no stash. Because every write waits for the disk, that time was 0.2 s with 20 files and 1.2 s with 400. So Burl
@@ -766,7 +826,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
   thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
   nothing is done and the user is asked to go on without undo. The copies are of the files on the disk: an older version
-  that is only staged is not among them, nor one of an automatic stash that a terminal made.
+  that is only staged is not among them. A file that was deleted after it was staged has no copy at all, so skip and abort
+  are refused then (409 `files-in-the-way`), like unstaging it, unless the commit being applied has the same content. That
+  goes for a file marked with `update-index` too, whose deletion git does not show, but not for one outside of a sparse
+  checkout: git itself stages merged files there without writing them.
 - **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
   nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
   `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. A commit
@@ -1105,8 +1168,15 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **Native window frame.** The window keeps the operating system's title bar and buttons. The app's own title bar
   below it holds the repository tabs and the theme switch; a frameless window would need custom drag regions and
   resize handling on every platform.
-- **Tabs are the server's open repositories.** `GET /api/repos` lists them in opening order, so a page reload and a
-  command forwarded from a second launch show the same tabs. Repository ids are valid for one session.
+- **Tabs are the server's open repositories.** `GET /api/repos` lists them in opening order, or in the one that the user
+  gave them (`PUT /api/repos/order`), so a page reload and a command forwarded from a second launch show the same tabs.
+  Repository ids are valid for one session.
+- **Tabs are dragged with pointer events** (`useTabDrag`), not with the drag and drop of HTML: that shows a picture of the
+  tab, differs between the web views, and cannot make room for it. `tabOrder.ts` has the rules without the page. A tab takes
+  the place whose middle its left edge has passed. Behind the last tab of an expanded group there are two places that look
+  the same, in the group and out of it, so it counts how far the tab is from there and where it came from; the line below
+  the tab shows the group while it is dragged. The same places in the same order are the steps of `Ctrl+Shift+PageUp` and
+  `Ctrl+Shift+PageDown`. The page shows the new order at once and goes back to that of the server when it refuses.
 - **Routing.** React Router (`react-router`, data router) maps every view to a URL (`/repo/:id/changes?change=…`),
   so forwarding a command line is a navigation. Selection changes use `flushSync`, so a key pressed right after a
   click acts on the new selection.
@@ -1125,6 +1195,11 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
   update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
   position are restored without a setting (except on Wayland, see below); favourite branches are marked in the
   branch tree.
+- **One search for all settings.** The field above the settings has the focus when the page opens and with every `Ctrl+,`. A
+  setting is found when all words are in its section, label, hint, choices or in the other words that are kept for it
+  (`settingItems.tsx`), a shortcut also by its combination. A section that is hidden keeps what is not saved in it.
+  Settings of git are found by their texts, not by their values: the page names them and takes the search along to `/git-settings`,
+  which has the same search (`ui/searcher.ts`), so that the settings page starts no git.
 - **Code font.** `CodeFont` is a CSS font family put before the built-in monospace fonts (empty: only those),
   `CodeFontSize` 8–32 px. Every code editor follows them at once; the line height is 1.52 × the size, and code that
   lines up with editor lines (the annotate gutter) reads it from the editor.
@@ -1164,7 +1239,8 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **Tab groups** are UI state, not settings: a group has a name (may be empty, then its colour names it), one of
   the eight lane colours and a collapsed flag. A group's tabs stand together where its first tab is, so the strip
   never splits a group; a group left without tabs is dropped. Groups are saved with the tabs of the session and
-  come back with them; the host keeps only groups that still have a tab and refuses an unknown colour.
+  come back with them; the host keeps only groups that still have a tab and refuses an unknown colour. A page that is
+  loaded again within a run gets the views and groups from what was saved in that run (`GET /api/app-state/tabs`).
 - **Change list layout.** Flat (git's order, directory beside the name) or a directory tree (directories first,
   then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
   collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so
@@ -1230,8 +1306,9 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
 - **Open and reopen go through the start page.** "Open a repository" (`Ctrl+O`) shows the start page and its folder
   dialog, or focuses the path field where there is no dialog. "Reopen closed tab" (the last 20 of the window) asks
   the start page to open the repository in the view it showed and replaces that history entry, so its errors appear
-  where opening errors always do. The dialogs to clone and to create a repository are part of the start page as well; the
-  navigation state says which one is shown, so their commands work from every view.
+  where opening errors always do. The tab session names what to open, not the navigation, of which a quick second one
+  can drop the first; a tab that is still closing is waited for. The dialogs to clone and to create a repository are
+  part of the start page as well; the navigation state says which one is shown, so their commands work from every view.
 - **Command palette.** `Ctrl+K` lists every global command that has a handler where it is pressed, with its
   current combinations, and runs the chosen one through the same handler as its shortcut (`KeyboardContext.run`).
   Commands of focused lists are not listed: they act on the focused list. The search is the quick-open matcher over

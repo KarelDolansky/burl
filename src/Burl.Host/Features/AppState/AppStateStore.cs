@@ -58,6 +58,7 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
     private PreviousTabs _previous = PreviousTabs.None;
     private bool _keepsPrevious;
     private bool _isRestoring;
+    private bool _areTabsOfThisRun;
     private int _startupRestoreClaimed;
 
     public async Task<WindowPlacement?> GetWindowAsync(CancellationToken cancellationToken) =>
@@ -144,10 +145,26 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
                     _previous = _previous with { Tabs = [.. _previous.Tabs.Where(tab => !open.Contains(tab.Path))] };
                 }
 
+                _areTabsOfThisRun = true;
                 return WithKeptTabs(state with { Tabs = tabs, ActiveTab = activeTab, Groups = groups });
             },
             save: true,
             cancellationToken);
+
+    /// <summary>The tabs and groups as they were saved last in this run; none before that.</summary>
+    public async Task<(IReadOnlyList<SavedTab> Tabs, IReadOnlyList<SavedTabGroup> Groups)> GetTabsAsync(CancellationToken cancellationToken)
+    {
+        var isOfThisRun = false;
+        var saved = await UpdateAsync(
+            state =>
+            {
+                isOfThisRun = _areTabsOfThisRun;
+                return state;
+            },
+            save: false,
+            cancellationToken);
+        return isOfThisRun ? (saved.Tabs, saved.Groups) : ([], []);
+    }
 
     /// <summary><see langword="true"/> for the first caller only: the start of the UI decides once about restoring.</summary>
     public bool ClaimStartupRestore() => Interlocked.Exchange(ref _startupRestoreClaimed, 1) == 0;

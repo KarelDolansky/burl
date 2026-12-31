@@ -29,6 +29,10 @@ internal static class AppStateEndpoints
             .WithName("RestorePreviousTabsAtStartup")
             .WithDescription("Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore.");
 
+        group.MapGet("/tabs", GetTabsAsync)
+            .WithName("GetTabs")
+            .WithDescription("The open tabs as they were saved last in this run, for a page that is loaded again; none at the start of a run.");
+
         group.MapPut("/tabs", SaveTabsAsync)
             .WithName("SaveTabs")
             .WithDescription("Saves the open tabs and their views for the next start.");
@@ -49,6 +53,17 @@ internal static class AppStateEndpoints
     {
         await store.ForgetPreviousTabsAsync(cancellationToken);
         return TypedResults.NoContent();
+    }
+
+    private static async Task<TabsResponse> GetTabsAsync(AppStateStore store, RepositoryRegistry registry, CancellationToken cancellationToken)
+    {
+        var (tabs, groups) = await store.GetTabsAsync(cancellationToken);
+        var open = registry.List()
+            .DistinctBy(repository => repository.Context.Location, StringComparer.Ordinal)
+            .ToDictionary(repository => repository.Context.Location, repository => repository.Id, StringComparer.Ordinal);
+        return new TabsResponse(
+            [.. tabs.Where(tab => open.ContainsKey(tab.Path)).Select(tab => new TabEntry(open[tab.Path], tab.View, tab.GroupId))],
+            [.. groups.Select(group => new TabGroupEntry(group.Id, group.Name, group.Color, group.Collapsed))]);
     }
 
     private static async Task<NoContent> SaveTabsAsync(
@@ -75,6 +90,11 @@ internal static class AppStateEndpoints
 
 /// <summary>The tabs of the last session, with whether their folders still exist.</summary>
 public sealed record PreviousTabsResponse(IReadOnlyList<RecentRepository> Tabs);
+
+/// <summary>Open tabs and their groups.</summary>
+/// <param name="Tabs">One entry per tab.</param>
+/// <param name="Groups">The groups that the tabs name.</param>
+public sealed record TabsResponse(IReadOnlyList<TabEntry> Tabs, IReadOnlyList<TabGroupEntry> Groups);
 
 /// <summary>The open tabs in the order shown.</summary>
 /// <param name="Tabs">One entry per tab.</param>

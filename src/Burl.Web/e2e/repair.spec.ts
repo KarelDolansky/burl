@@ -98,10 +98,8 @@ test('opens a repository whose HEAD was damaged with the branch that was checked
   await expect(notice).toContainText(`the branch ${branch}`);
   expect(git('branch', '--show-current')).toBe(branch);
   expect(git('status', '--porcelain')).toBe(changes);
-  await page
-    .getByRole('dialog', { name: 'Repair the repository' })
-    .getByRole('button', { name: 'Close' })
-    .click();
+  await expect(dialog).toContainText('No damaged files were found.');
+  await dialog.getByRole('button', { name: 'Close' }).click();
 
   await expect.poll(() => savedTabs(workDirectory)).toHaveLength(1);
   writeFileSync(head, '');

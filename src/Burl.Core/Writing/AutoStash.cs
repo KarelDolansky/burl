@@ -165,6 +165,7 @@ internal sealed partial class AutoStash
     /// <summary>
     /// Compares the changes that git brought back with those that it had put aside. Burl looks for binary files that git would
     /// damage before the write, but not all attributes are known then: those of the last commit may come from a merge.
+    /// git also leaves out what was only staged. Burl does not start an operation then, but another program may have done so.
     /// </summary>
     /// <param name="result">What the command said.</param>
     /// <returns><see langword="null"/> when nothing came back, or all of it as it was. Otherwise, also when that is not certain, the changes are in a stash too.</returns>
@@ -186,11 +187,17 @@ internal sealed partial class AutoStash
         {
             stash = await _session.ResolveAsync(named + "^{commit}", CancellationToken.None) ?? named;
             var changes = await TreeChanges.BetweenAsync(_session, stash + "^1", stash, CancellationToken.None);
+            var onlyStaged = await StashList.FindOnlyStagedAsync(_session, stash, changes, CancellationToken.None);
             var compared = await BinaryAsText.CompareAsync(_session, stash + "^1", changes.Contents, CancellationToken.None);
             return compared switch
             {
                 { Converted.Count: > 0 } => await AddToListAsync(_session, stash) with { Damaged = compared.Converted },
-                { Absent.Count: > 0 } => await AddToListAsync(_session, stash) with { Unknown = $"{FilesInTheWayException.Name(compared.Absent)} {(compared.Absent.Count == 1 ? "is" : "are")} not in the folder" },
+                { Absent.Count: > 0 } => await AddToListAsync(_session, stash) with
+                {
+                    Unknown = $"{FilesInTheWayException.Name(compared.Absent)} {(compared.Absent.Count == 1 ? "is" : "are")} not in the folder",
+                    OnlyStaged = onlyStaged,
+                },
+                _ when onlyStaged.Count > 0 => await AddToListAsync(_session, stash) with { OnlyStaged = onlyStaged },
                 _ => null,
             };
         }
@@ -307,10 +314,14 @@ internal sealed record ChangesPutAside(string Commit, StashPlace Place)
     /// <summary>Why Burl cannot tell whether git brought all of them back as they were; null when it can.</summary>
     public string? Unknown { get; init; }
 
+    /// <summary>The files that git brought back without their staged content, which was another one.</summary>
+    public IReadOnlyList<string> OnlyStaged { get; init; } = [];
+
     /// <param name="repository">The repository.</param>
     /// <param name="inner">Why git stopped; null when it did not.</param>
     public Exception ToException(RepositoryContext repository, Exception? inner) =>
         Damaged.Count > 0 ? BinaryAsTextException.BroughtBack(Damaged, Commit, Place, repository, inner)
-        : Unknown is not null ? ChangesPutAsideException.NotCompared(Commit, Place, Unknown, inner)
+        : Unknown is not null ? ChangesPutAsideException.NotCompared(Commit, Place, Unknown, OnlyStaged, inner)
+        : OnlyStaged.Count > 0 ? ChangesPutAsideException.WithoutStaged(Commit, Place, OnlyStaged, inner)
         : new ChangesPutAsideException(Commit, Place, inner);
 }

@@ -556,7 +556,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description The open tabs as they were saved last in this run, for a page that is loaded again; none at the start of a run. */
+    get: operations['GetTabs'];
     /** @description Saves the open tabs and their views for the next start. */
     put: operations['SaveTabs'];
     post?: never;
@@ -573,9 +574,26 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The repositories open in this session, in the order they were opened. */
+    /** @description The repositories open in this session, in the order they were opened unless they were put in another one. */
     get: operations['ListRepositories'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/order': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Puts the open repositories in the given order, which is that of the tabs. Those that are not named keep their places, and ids that are not open any more do not count. */
+    put: operations['OrderRepositories'];
     post?: never;
     delete?: never;
     options?: never;
@@ -945,7 +963,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart, or a tracked file under a new name that differs only in that, or when they are links that the working tree has as text files (core.symlinks=false) and their new content is no path. */
+    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 files-in-the-way with the paths when a file is in place of a folder, or the other way round, and git would drop another staged file with it that the folder does not have any more; nothing is staged then. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart, or a tracked file under a new name that differs only in that, or when they are links that the working tree has as text files (core.symlinks=false) and their new content is no path. */
     post: operations['StagePaths'];
     delete?: never;
     options?: never;
@@ -962,7 +980,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. 409 head-unreadable like the status. */
+    /** @description Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. 409 files-in-the-way with the paths when a file was deleted after it was staged, because what is staged is its only copy, 409 head-unreadable like the status. */
     post: operations['UnstagePaths'];
     delete?: never;
     options?: never;
@@ -996,7 +1014,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines. */
+    /** @description Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines, and 409 files-in-the-way like unstage. */
     post: operations['UnstageLines'];
     delete?: never;
     options?: never;
@@ -1084,6 +1102,24 @@ export interface paths {
     put?: never;
     /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The branch and the commit are the ones the user saw: 409 branch-changed when another branch is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 409 commits-not-downloaded for the oldest commit of a shallow clone, 422 commit-not-undoable for the first commit or a merge. */
     post: operations['UndoCommit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/commit-draft': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The commit message being written in this working tree, and the commit it amends, as they were saved last; also after a restart of Burl. */
+    get: operations['GetCommitDraft'];
+    /** @description Saves the commit message being written for a restart of Burl; one without a message and an amendment removes what is saved. */
+    put: operations['SaveCommitDraft'];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1346,6 +1382,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/push/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description What a push of the current branch to a remote would send, as far as this repository knows from the last fetch or push; asks no server. 409 branch-changed when another branch is checked out, no-current-branch when it has no commits. */
+    get: operations['PreviewPush'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/push': {
     parameters: {
       query?: never;
@@ -1355,7 +1408,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching. */
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, branch-moved when it is at another commit, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching. */
     post: operations['Push'];
     delete?: never;
     options?: never;
@@ -1441,7 +1494,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored, with git before 2.98 also while anything else is staged; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 binary-as-text with the paths when it applied, but git damaged binary files that .gitattributes calls text, and it is still in the list; 409 always-changed with the paths when it is not applied, because git takes these files for changed whatever they have; 409 renamed-in-case with the paths when it is not applied, because without restoreIndex git would have these files under two names that the disk does not tell apart; 409 stash-not-dropped when it applied and is still in the list, also because a file is not there, has other line endings that git does not see, or could not be compared; 404 stash-not-found. */
+    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored, because a file has other changes, or with git before 2.98 while anything else is staged; 409 stash-files-in-the-way when its untracked files exist already; 409 local-changes-in-the-way with the paths when it writes files with local changes and also has untracked files, or git is older than 2.37; nothing is applied then; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 binary-as-text with the paths when it applied, but git damaged binary files that .gitattributes calls text, and it is still in the list; 409 always-changed with the paths when it is not applied, because git takes these files for changed whatever they have; 409 renamed-in-case with the paths when it is not applied, because without restoreIndex git would have these files under two names that the disk does not tell apart; 409 stash-not-dropped when it applied and is still in the list, also because a file is not there, has other line endings that git does not see, or could not be compared; 404 stash-not-found. */
     post: operations['ApplyStash'];
     delete?: never;
     options?: never;
@@ -1509,7 +1562,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text, always-changed, renamed-in-case and filtered-away like a stash when git may have to put local changes aside; binary-as-text also after a merge that is done, when git damaged the changes that it brought back, and a stash has them as they were, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, or Burl could not find out whether they came back as they were, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 marked-files-reset when git gave up the merge and reset such files, and they could not be put back: the message says where their changes are, 409 binary-as-text, always-changed, renamed-in-case and filtered-away like a stash when git may have to put local changes aside; binary-as-text also after a merge that is done, when git damaged the changes that it brought back, and a stash has them as they were, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, or without a version that was only staged, or Burl could not find out whether they came back as they were, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -1561,7 +1614,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
     post: operations['CherryPick'];
     delete?: never;
     options?: never;
@@ -1595,7 +1648,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 binary-as-text like merge, before the write when git would damage the changes that it has put aside; 409 changes-put-aside like merge. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success. */
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 binary-as-text like merge, before the write when git would damage the changes that it has put aside; 409 changes-put-aside like merge. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success. */
     post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
@@ -1612,7 +1665,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on, operation-damaged, binary-as-text and changes-put-aside like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge. */
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on, operation-damaged, binary-as-text and changes-put-aside like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way and operation-stopped like merge. */
     post: operations['SkipCommit'];
     delete?: never;
     options?: never;
@@ -2236,6 +2289,15 @@ export interface components {
       /** @description The file that defines it. */
       origin: string;
     };
+    /** @description The user's choice to amend. */
+    CommitAmendment: {
+      /** @description Full id of the commit to replace; the choice ends when HEAD is another one. */
+      commit: string;
+      /** @description The message of the commit is still to be read and filled in. */
+      fills: boolean;
+      /** @description The message that was filled in. */
+      message: null | string;
+    };
     /** @description The checks (GitHub Actions runs and commit statuses) of one commit. */
     CommitChecks: {
       /** @description Full commit id. */
@@ -2289,6 +2351,12 @@ export interface components {
       /** @description Files changed compared with the first parent (with an empty tree for a root commit). */
       files: components['schemas']['CommitFileChange'][];
     };
+    /** @description What the user has written for the next commit. */
+    CommitDraft: {
+      /** @description The message; null when nothing is written. */
+      message: null | string;
+      amendment: null | components['schemas']['CommitAmendment'];
+    };
     /** @description A file that changed between two commits (a commit and its first parent, or the two sides of a comparison). */
     CommitFileChange: {
       /** @description How it changed. */
@@ -2312,6 +2380,16 @@ export interface components {
        * @description Deleted lines; `null` for a binary file.
        */
       deletions: null | number;
+    };
+    /** @description Commits that a push takes to the remote, or away from it. */
+    CommitList: {
+      /**
+       * Format: int64
+       * @description How many there are.
+       */
+      count: number;
+      /** @description The newest of them, newest first. */
+      latest: components['schemas']['ListedCommit'][];
     };
     /** @description What helps to write a commit message. */
     CommitMessageHelp: {
@@ -3074,6 +3152,12 @@ export interface components {
       /** @description Selected added lines, numbered on the new side. */
       added: number[];
     };
+    /** @description A commit in a CommitList. */
+    ListedCommit: {
+      id: string;
+      author: string;
+      subject: string;
+    };
     /** @description Any setting that git reads. */
     ListedSetting: {
       /** @description The key as git lists it, without credentials. */
@@ -3200,6 +3284,10 @@ export interface components {
       operation: components['schemas']['OperationInProgress'];
       /** @description Full id of the commit it was shown to have stopped at; omit when none was. */
       stoppedAt: null | string;
+    };
+    OrderRepositoriesRequest: {
+      /** @description Ids of open repositories, from the first tab to the last. */
+      repoIds: string[];
     };
     /** @description A hunk of a patch with its lines, in git's numbering. */
     PatchHunk: {
@@ -3390,11 +3478,31 @@ export interface components {
     PullResponse: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
+    /** @description What a push of the current branch to a remote would do. It only reads this repository and asks no server. */
+    PushPreview: {
+      /** @description The branch; it has the same name on the remote. */
+      branch: string;
+      /** @description Full id of its last commit, which the push takes to be sure that nothing else is sent. */
+      commit: string;
+      /** @description Where git pushes to: a remote can have several addresses, and others than for fetching. Without passwords and tokens. */
+      addresses: string[];
+      /** @description Where git fetches from, when it pushes to another address too: what is known of the remote comes from there. Else null. */
+      fetchAddress: null | string;
+      /** @description What the remote had. */
+      state: components['schemas']['RemoteBranchState'];
+      /** @description Short name of the branch that stands for the remote one here; null when the configuration has none. */
+      trackingBranch: null | string;
+      commits: null | components['schemas']['CommitList'];
+      /** @description git also sends the annotated tags in the history of the branch (`push.followTags`). */
+      sendsTags: boolean;
+    };
     PushRequest: {
       /** @description The branch the user saw as the current one; omit for whichever is. */
       branch: null | string;
       /** @description Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream. */
       remote: null | string;
+      /** @description The commit that the user saw as the last one of the branch; omit for whichever is. */
+      commit: null | string;
       /** @description Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch. */
       forceWithLease: null | boolean;
       /** @description Id the client subscribed to for progress. */
@@ -3439,6 +3547,11 @@ export interface components {
        */
       committedAt: string;
     };
+    /**
+     * @description What a remote had of a branch when this repository heard of it the last time.
+     * @enum {unknown}
+     */
+    RemoteBranchState: 'Unknown' | 'Missing' | 'Behind' | 'Same' | 'HasOthers';
     /** @description A configured remote. An HTTP(S) URL is shown without the user name or token it may contain. */
     RemoteInfo: {
       name: string;
@@ -3910,6 +4023,13 @@ export interface components {
       activeRepoId: null | string;
       /** @description The tab groups; a tab naming no listed group is ungrouped. */
       groups: null | components['schemas']['TabGroupEntry'][];
+    };
+    /** @description Open tabs and their groups. */
+    TabsResponse: {
+      /** @description One entry per tab. */
+      tabs: components['schemas']['TabEntry'][];
+      /** @description The groups that the tabs name. */
+      groups: components['schemas']['TabGroupEntry'][];
     };
     TakeSideRequest: {
       /** @description Conflicted paths, relative to the top level. */
@@ -4908,6 +5028,26 @@ export interface operations {
       };
     };
   };
+  GetTabs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TabsResponse'];
+        };
+      };
+    };
+  };
   SaveTabs: {
     parameters: {
       query?: never;
@@ -4947,6 +5087,28 @@ export interface operations {
         content: {
           'application/json': components['schemas']['RepositoryInfo'][];
         };
+      };
+    };
+  };
+  OrderRepositories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderRepositoriesRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -5791,6 +5953,52 @@ export interface operations {
       };
     };
   };
+  GetCommitDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitDraft'];
+        };
+      };
+    };
+  };
+  SaveCommitDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommitDraft'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   SwitchBranch: {
     parameters: {
       query?: never;
@@ -6168,6 +6376,31 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PullResponse'];
+        };
+      };
+    };
+  };
+  PreviewPush: {
+    parameters: {
+      query: {
+        branch: string;
+        remote: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PushPreview'];
         };
       };
     };

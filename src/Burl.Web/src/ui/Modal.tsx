@@ -9,7 +9,7 @@ const layouts = {
   /** A question with buttons. */
   dialog: {
     backdrop: 'pt-[18vh]',
-    panel: 'gap-2 p-4',
+    panel: 'max-h-[calc(82vh-1rem)] gap-2 overflow-y-auto p-4 wrap-break-word',
   },
   /** A search box over a list, which a click beside it closes. */
   picker: {

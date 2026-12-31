@@ -3,6 +3,9 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchSettings, removeRecentRepository } from '../api/settings';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { settingsButtonClass, SettingsSection } from './fields';
+import { useSettingsSearch } from './settingsSearch';
+
+const title = 'Recent repositories';
 
 /** The recently opened repositories of the start page, each with a way to forget it. */
 export function RecentSettings() {
@@ -14,14 +17,16 @@ export function RecentSettings() {
       queryClient.setQueryData(queryKeys.settings, updated);
     },
   });
-  const recent = settings.data?.recentRepositories ?? [];
+  const isFound = useSettingsSearch();
+  const all = settings.data?.recentRepositories ?? [];
+  const recent = all.filter(({ name, path }) => isFound(title, name, path));
   return (
-    <SettingsSection title="Recent repositories">
-      {settings.data !== undefined && recent.length === 0 && (
+    <SettingsSection title={title} words={recent.flatMap(({ name, path }) => [name, path])}>
+      {settings.data !== undefined && all.length === 0 && (
         <p className="text-muted">No repositories opened yet.</p>
       )}
       {recent.length > 0 && (
-        <ul aria-label="Recent repositories" className="flex flex-col">
+        <ul aria-label={title} className="flex flex-col">
           {recent.map((repository) => (
             <li
               key={repository.path}

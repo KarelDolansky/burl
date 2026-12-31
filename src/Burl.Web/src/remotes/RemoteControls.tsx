@@ -1,14 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { queryKeys } from '../api/queryKeys';
-import { listRemotes } from '../api/remotes';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useCommand } from '../keyboard/useCommand';
 import { ChoiceDialog } from '../ui/ChoiceDialog';
 import { DismissibleError } from '../ui/DismissibleError';
 import { FetchIcon, PullIcon, PushIcon } from '../ui/icons';
+import { commitCount } from './commitCount';
 import { PushRejectedDialog } from './PushRejectedDialog';
+import { PushToRemoteDialog } from './PushToRemoteDialog';
 import type { RemoteOperation, RemoteOperations } from './useRemoteOperations';
 
 const buttonClass =
@@ -21,10 +19,6 @@ function CommitCount({ count }: { count: number }) {
       {count}
     </span>
   );
-}
-
-function commits(count: number): string {
-  return `${String(count)} ${count === 1 ? 'commit' : 'commits'}`;
 }
 
 const runningLabels: Record<RemoteOperation, string> = {
@@ -81,7 +75,7 @@ export function RemoteButtons({
           branch?.upstream === null
             ? 'The branch has no upstream'
             : behind > 0
-              ? `${commits(behind)} to pull`
+              ? `${commitCount(behind)} to pull`
               : undefined
         }
         onClick={() => {
@@ -95,7 +89,7 @@ export function RemoteButtons({
         type="button"
         className={buttonClass}
         disabled={remote.pending || !onBranch}
-        title={ahead > 0 ? `${commits(ahead)} to push` : undefined}
+        title={ahead > 0 ? `${commitCount(ahead)} to push` : undefined}
         onClick={() => {
           remote.push();
         }}
@@ -171,15 +165,7 @@ export function RemotePanel({
       )}
       {question?.kind === 'push-rejected' && <PushRejectedDialog question={question} remote={remote} />}
       {question?.kind === 'upstream-missing' && (
-        <PushToRemoteDialog
-          repoId={repoId}
-          branch={question.branch}
-          upstream={question.upstream}
-          onPush={(name) => {
-            remote.push({ remote: name, branch: question.branch });
-          }}
-          onCancel={remote.dismissQuestion}
-        />
+        <PushToRemoteDialog repoId={repoId} question={question} remote={remote} />
       )}
       {remote.trustRequest !== null && (
         <WriteTrustDialog
@@ -194,72 +180,5 @@ export function RemotePanel({
         />
       )}
     </>
-  );
-}
-
-function PushToRemoteDialog({
-  repoId,
-  branch,
-  upstream,
-  onPush,
-  onCancel,
-}: {
-  repoId: string;
-  branch: string;
-  upstream: string | null;
-  onPush: (remote: string) => void;
-  onCancel: () => void;
-}) {
-  const remotes = useQuery({
-    queryKey: queryKeys.remotes(repoId),
-    queryFn: ({ signal }) => listRemotes(repoId, signal),
-  });
-  const [chosen, setChosen] = useState<string | null>(null);
-  const names = remotes.data?.map((remote) => remote.name) ?? [];
-  const selected = chosen ?? (names.includes('origin') ? 'origin' : (names[0] ?? null));
-
-  return (
-    <ChoiceDialog
-      title={`Push ${branch}`}
-      choices={
-        selected === null
-          ? []
-          : [
-              {
-                label: 'Push and track',
-                onSelect: () => {
-                  onPush(selected);
-                },
-              },
-            ]
-      }
-      onCancel={onCancel}
-    >
-      <p>
-        {upstream === null
-          ? `The branch ${branch} has no upstream yet.`
-          : `The branch ${branch} tracks ${upstream}, which has another name.`}{' '}
-        Push it under its own name and track it there.
-      </p>
-      {remotes.data !== undefined && names.length === 0 && <p>This repository has no remotes.</p>}
-      {names.length > 0 && (
-        <label className="flex items-center gap-2 text-small">
-          Remote
-          <select
-            className="h-7 rounded-ui border border-border bg-bg px-1"
-            value={selected ?? ''}
-            onChange={(event) => {
-              setChosen(event.target.value);
-            }}
-          >
-            {remotes.data?.map((remote) => (
-              <option key={remote.name} value={remote.name} title={remote.url}>
-                {remote.name} ({remote.url})
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-    </ChoiceDialog>
   );
 }

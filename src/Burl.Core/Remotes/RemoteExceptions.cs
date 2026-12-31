@@ -116,10 +116,7 @@ public enum PushRejection
 /// <param name="Count">How many there are.</param>
 /// <param name="Latest">The newest of them, newest first.</param>
 /// <param name="IsWholeBranch">The local branch has no commit in common with the remote one.</param>
-public sealed record ReplacedCommits(long Count, IReadOnlyList<ReplacedCommit> Latest, bool IsWholeBranch);
-
-/// <summary>A commit that only the remote branch has.</summary>
-public sealed record ReplacedCommit(string Id, string Author, string Subject);
+public sealed record ReplacedCommits(long Count, IReadOnlyList<ListedCommit> Latest, bool IsWholeBranch);
 
 /// <summary>The remote refused the push.</summary>
 /// <param name="branch">The pushed branch.</param>

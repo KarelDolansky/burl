@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LaunchRequest } from '../api/appInfo';
-import type { RestoredTabs } from '../api/appState';
+import type { RestoredTabs, SavedTabs } from '../api/appState';
 import { TabSession } from '../tabs/tabSession';
 import { TabSessionProvider } from '../tabs/TabSessionProvider';
 import { json, mockApi, problem } from '../test/mockApi';
@@ -31,9 +31,12 @@ describe('useLaunchRequests', () => {
     requests: LaunchRequest[],
     restored: Promise<RestoredTabs> = Promise.resolve(nothingRestored),
     slow: Promise<RestoredTabs> = Promise.reject(new Error('Nothing is waiting.')),
+    {
+      saved = { tabs: [], groups: [] },
+      session = new TabSession(),
+    }: { saved?: SavedTabs; session?: TabSession } = {},
   ) {
     slow.catch(() => undefined);
-    const session = new TabSession();
     mockApi({
       'POST /api/app/launch-requests/take': () => json(requests),
       'POST /api/repos/open': async (call) => {
@@ -42,6 +45,7 @@ describe('useLaunchRequests', () => {
           ? json({ id: path.slice('/work/'.length) })
           : problem(404, 'not-a-repository', `'${path}' is not inside a git repository.`);
       },
+      'GET /api/app-state/tabs': () => json(saved),
       'POST /api/app-state/previous-tabs/restore-at-startup': async () => json(await restored),
       'POST /api/app-state/previous-tabs/restore': async () => json(await slow),
     });
@@ -86,6 +90,34 @@ describe('useLaunchRequests', () => {
     await waitFor(() => {
       expect(result.current.path).toBe('/repo/r1/history');
     });
+  });
+
+  it('gives the open tabs their views and groups back when the page is loaded again', async () => {
+    const session = new TabSession();
+    session.setView('r1', 'history');
+    const group = { id: 'g1', name: 'Work', color: 1, collapsed: true };
+    launch([], undefined, undefined, {
+      saved: {
+        tabs: [
+          { repoId: 'r1', view: 'changes', groupId: 'g1' },
+          { repoId: 'r2', view: 'branches', groupId: 'g1' },
+          { repoId: 'r3', view: null, groupId: null },
+        ],
+        groups: [group],
+      },
+      session,
+    });
+
+    await waitFor(() => {
+      expect(session.isStartupSettled()).toBe(true);
+    });
+    expect(session.view('r1')).toBe('history');
+    expect(session.view('r2')).toBe('branches');
+    expect([...session.layout().membership]).toEqual([
+      ['r1', 'g1'],
+      ['r2', 'g1'],
+    ]);
+    expect([...session.layout().groups.values()]).toEqual([group]);
   });
 
   it('leaves the user on the page they went to while the last session was restored', async () => {

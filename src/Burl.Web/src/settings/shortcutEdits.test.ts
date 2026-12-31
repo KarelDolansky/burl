@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandDefinition } from '../keyboard/commands';
 import { Keymap, noOverrides } from '../keyboard/keymap';
-import { assignChord, matchesSearch, removeChord } from './shortcutEdits';
+import { assignChord, searchTexts, removeChord } from './shortcutEdits';
 
 const definitions: CommandDefinition[] = [
   {
@@ -36,11 +36,7 @@ describe('shortcut edits', () => {
     expect(removeChord(changed, 'tab.next', 'Alt+Right')).toEqual({});
   });
 
-  it('searches titles, categories, ids and combinations', () => {
-    expect(matchesSearch(keymap, 'tab.close', 'close')).toBe(true);
-    expect(matchesSearch(keymap, 'tab.close', 'TABS')).toBe(true);
-    expect(matchesSearch(keymap, 'tab.close', 'ctrl+w')).toBe(true);
-    expect(matchesSearch(keymap, 'tab.close', 'settings')).toBe(false);
-    expect(matchesSearch(keymap, 'app.settings', '  ')).toBe(true);
+  it('finds a command by its title, category, id and combinations', () => {
+    expect(searchTexts(keymap, 'tab.close')).toEqual(['Close tab', 'Tabs', 'tab.close', 'Ctrl+W']);
   });
 });

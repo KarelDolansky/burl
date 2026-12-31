@@ -38,17 +38,9 @@ export function useRestoreTabs(): (
           return restored;
         }
 
-        const added = restored.tabs.filter((tab) => session.view(tab.repoId) === undefined);
-        for (const tab of added) {
-          if (tab.view !== null) {
-            session.setView(tab.repoId, tab.view);
-          }
-        }
-        session.restoreGroups(
+        session.restore(
+          restored.tabs.filter((tab) => session.view(tab.repoId) === undefined),
           restored.groups,
-          added.flatMap((tab) =>
-            tab.groupId === null ? [] : [{ repoId: tab.repoId, groupId: tab.groupId }],
-          ),
         );
         const listed = after === undefined ? [] : session.skipped().filter((tab) => !tab.canRetry);
         session.setSkipped([...listed, ...restored.skipped]);

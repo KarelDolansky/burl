@@ -363,6 +363,20 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
         (await GetAsync<RepositoryInfo[]>("/api/repos")).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Order_puts_the_repositories_in_the_order_of_the_tabs()
+    {
+        using var other = TestRepository.Create();
+        var first = await OpenAsync(_repository.Path);
+        var second = await OpenAsync(other.Path);
+
+        using var ordered = await _client.PutAsJsonAsync("/api/repos/order", new OrderRepositoriesRequest([second.Id, "closed", first.Id]), Ct);
+
+        ordered.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await GetAsync<RepositoryInfo[]>("/api/repos")).Select(repository => repository.Id).ShouldBe([second.Id, first.Id]);
+        using var close = await _client.DeleteAsync($"/api/repos/{second.Id}", Ct);
+    }
+
     private async Task<RepositoryInfo> OpenAsync(string path)
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(path), Ct);

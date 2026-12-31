@@ -83,7 +83,7 @@ function TargetField({
 
 /**
  * Asks which branch was checked out in a repository whose HEAD is damaged, and has it written again. The dialog stays
- * open while `onRepaired` runs, and shows its failure too.
+ * open while `onRepaired` runs, and shows its failure too. What follows then is up to `onRepaired`.
  */
 export function HeadRepairDialog({
   path,
@@ -106,7 +106,6 @@ export function HeadRepairDialog({
       setRepaired(done);
       await onRepaired(done.id, done.target);
     },
-    onSuccess: onClose,
   });
   const name = value.trim();
 

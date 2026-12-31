@@ -20,7 +20,15 @@ internal static class RepositoryEndpoints
         repos.MapGet("/", (RepositoryRegistry registry) =>
                 registry.List().Select(repository => RepositoryInfo.From(repository.Id, repository.Context)).ToList())
             .WithName("ListRepositories")
-            .WithDescription("The repositories open in this session, in the order they were opened.");
+            .WithDescription("The repositories open in this session, in the order they were opened unless they were put in another one.");
+
+        repos.MapPut("/order", (OrderRepositoriesRequest request, RepositoryRegistry registry) =>
+            {
+                registry.Reorder(request.RepoIds);
+                return TypedResults.NoContent();
+            })
+            .WithName("OrderRepositories")
+            .WithDescription("Puts the open repositories in the given order, which is that of the tabs. Those that are not named keep their places, and ids that are not open any more do not count.");
 
         repos.MapPost("/open", OpenAsync).WithName("OpenRepository");
 
@@ -226,6 +234,9 @@ internal static class RepositoryEndpoints
 
 /// <param name="Path">A directory or file inside the repository.</param>
 public sealed record OpenRepositoryRequest(string Path);
+
+/// <param name="RepoIds">Ids of open repositories, from the first tab to the last.</param>
+public sealed record OrderRepositoriesRequest(IReadOnlyList<string> RepoIds);
 
 /// <param name="From">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
 /// <param name="To">New side: <c>worktree</c>, <c>index</c> or a revision.</param>

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Branches;
@@ -244,7 +245,8 @@ public static partial class OperationService
 
     /// <summary>Checks the commits that a continue or skip still applies, and the automatic stash after them.</summary>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
-    private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken)
+    /// <exception cref="LocalChangesInTheWayException">git could overwrite files with local changes.</exception>
+    private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, bool skips, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
         IReadOnlyList<MergeStep> steps = [];
@@ -252,6 +254,7 @@ public static partial class OperationService
         {
             var rest = await SequencerTodo.ReadRestAsync(repository.Files, repository.GitDirectory, cancellationToken);
             await FilesInTheWay.EnsureNoneForCommitsAsync(session, rest, reverted: operation == OperationInProgress.Revert, cancellationToken);
+            await FilesInTheWay.EnsureNoLocalChangesForRestAsync(session, rest, reverted: operation == OperationInProgress.Revert, skips, cancellationToken);
         }
         else if (await OperationDetails.ReadAsync(repository, cancellationToken) is { Onto: { } onto }
             && await OperationDetails.StartAsync(repository, operation, cancellationToken) is { } tip)
@@ -276,6 +279,7 @@ public static partial class OperationService
         bool withoutBackup,
         CancellationToken cancellationToken)
     {
+        await FilesInTheWay.EnsureNoneIsGivenUpAsync(session, staged => StagedAsInCommitAsync(session.Repository, operation, staged, cancellationToken), cancellationToken);
         var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
         if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
@@ -299,10 +303,21 @@ public static partial class OperationService
     {
         var status = await repository.Runner.RunAsync(repository.Request("status", "--porcelain=v2", "-z", "--untracked-files=no"), cancellationToken);
         var entries = StatusParser.Parse(status.StandardOutput.Span).Entries.Where(entry => entry.Submodule is null).ToList();
-        var onlyStaged = entries.Where(entry => entry.Kind != StatusEntryKind.Unmerged && entry.Worktree == FileChange.Unmodified).Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
-        if (onlyStaged.Count == 0 || await OperationDetails.StoppedAtAsync(repository, operation, cancellationToken) is not { } commit)
+        var onlyStaged = entries.Where(entry => entry.Kind != StatusEntryKind.Unmerged && entry.Worktree == FileChange.Unmodified).Select(entry => entry.Path).ToList();
+        var inCommit = await StagedAsInCommitAsync(repository, operation, onlyStaged, cancellationToken);
+        return [.. entries.Select(entry => entry.Path).Where(path => !inCommit.Contains(path))];
+    }
+
+    /// <summary>Finds those of the staged files that are staged exactly as in the commit being applied.</summary>
+    private static async Task<IReadOnlySet<string>> StagedAsInCommitAsync(
+        RepositoryContext repository,
+        OperationInProgress operation,
+        IReadOnlyList<string> staged,
+        CancellationToken cancellationToken)
+    {
+        if (staged.Count == 0 || await OperationDetails.StoppedAtAsync(repository, operation, cancellationToken) is not { } commit)
         {
-            return [.. entries.Select(entry => entry.Path)];
+            return FrozenSet<string>.Empty;
         }
 
         var applied = operation == OperationInProgress.Revert ? commit + "^" : commit;
@@ -312,11 +327,11 @@ public static partial class OperationService
         if (differing.ExitCode != 0)
         {
             // The reverted commit is the first one and has no parent.
-            return [.. entries.Select(entry => entry.Path)];
+            return FrozenSet<string>.Empty;
         }
 
-        onlyStaged.ExceptWith(Encoding.UTF8.GetString(differing.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries));
-        return [.. entries.Select(entry => entry.Path).Where(path => !onlyStaged.Contains(path))];
+        return staged.Except(Encoding.UTF8.GetString(differing.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -555,6 +570,7 @@ public static partial class OperationService
                 break;
             default:
                 await FilesInTheWay.EnsureNoneForCommitsAsync(session, [commit], reverted: command == "revert", cancellationToken);
+                await FilesInTheWay.EnsureNoLocalChangesForCommitAsync(session, commit, reverted: command == "revert", cancellationToken);
                 break;
         }
     }
@@ -599,7 +615,7 @@ public static partial class OperationService
             }
 
             await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Continue, token);
-            await EnsureNothingInTheWayOfRestAsync(session, operation, token);
+            await EnsureNothingInTheWayOfRestAsync(session, operation, skips: step != Continue, token);
             IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. UsualRevertTitle];
             var stoppedAt = await OperationDetails.StoppedAtAsync(repository, operation, token);
             using var scratch = temp.CreateScratch();

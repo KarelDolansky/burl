@@ -17,7 +17,17 @@ public sealed record StashApplyResult(bool Conflicts);
 /// <summary>Saves local changes as a stash, applies or pops a stash, and drops one.</summary>
 public static class StashWriteService
 {
-    private static readonly IReadOnlySet<int> RefusableExitCodes = new HashSet<int> { 0, 1 };
+    /// <summary>What git says of an untracked file of a stash that exists, after its path (stable in the C locale).</summary>
+    private const string AlreadyExists = " already exists, no checkout";
+
+    /// <summary>git's last line after that.</summary>
+    private const string UntrackedNotRestored = "error: could not restore untracked files from stash";
+
+    /// <summary>What git before 2.31 says of a new file in place of a directory when it has applied the stash and unstages it (stable in the C locale).</summary>
+    private const string NotUnstaged = " appears as both a file and as a directory";
+
+    private const int ConflictExitCode = 1;
+    private static readonly IReadOnlySet<int> RefusableExitCodes = new HashSet<int> { 0, ConflictExitCode };
 
     /// <summary>Takes the place of the user's setting, with which git restores the index without <c>--index</c> too.</summary>
     private static readonly KeyValuePair<string, string> WithoutIndex = new("stash.index", "false");
@@ -158,6 +168,7 @@ public static class StashWriteService
     /// <exception cref="StashNotFoundException">No stash has this commit.</exception>
     /// <exception cref="StashFilesInTheWayException">Untracked files of the stash exist in the working tree already.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="LocalChangesInTheWayException">git would refuse a stash with untracked files because of local changes.</exception>
     /// <exception cref="StashIndexConflictException">The staged part cannot be restored; applying without it may work.</exception>
     /// <exception cref="BinaryAsTextException">The stash is applied, but git changed the bytes of a binary file, so it is not dropped.</exception>
     /// <exception cref="AlwaysChangedException">git takes files of the stash for changed whatever they have; nothing was applied.</exception>
@@ -179,8 +190,9 @@ public static class StashWriteService
             await EnsureInListAsync(session, commit, token);
             var untracked = await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
             var changed = await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
+            EnsureFitTogether(repository, commit, untracked, changed);
             await (restoreIndex
-                ? EnsureIndexIsKeptAsync(session, commit, token)
+                ? EnsureIndexFitsAsync(session, commit, changed, token)
                 : RenamedInCase.EnsureNoneWithoutIndexAsync(session, changed, token));
 
             var wasUnmerged = await HasUnmergedFilesAsync(session, token);
@@ -196,9 +208,15 @@ public static class StashWriteService
             }
 
             command.Add(commit);
-            if (await AlwaysChanged.FindAsync(session, changed.ContentsBefore(commit + "^1") with { Commit = null }, token) is { Count: > 0 })
+            var alwaysChanged = await AlwaysChanged.FindAsync(session, changed.ContentsBefore(commit + "^1") with { Commit = null }, token);
+            if (alwaysChanged.Count > 0)
             {
                 settings.AddRange(AlwaysChanged.MergeSettings);
+            }
+
+            if (untracked.Count > 0 || !repository.Capabilities.StashKeepsLocalChanges)
+            {
+                await FilesInTheWay.EnsureNoLocalChangesForStashAsync(session, commit, alwaysChanged, token);
             }
 
             // The stash of some files also has what was staged in others, which git does not write when it is staged already.
@@ -215,21 +233,39 @@ public static class StashWriteService
             }
             catch (GitCommandFailedException failed) when (session.NotWritten is null)
             {
-                await ExplainRefusalAsync(failed);
-                throw;
+                if (!CanBeApplied(failed.StandardError) && (wasUnmerged || !await HasUnmergedFilesAsync(session, token)))
+                {
+                    await ExplainRefusalAsync(failed);
+                    throw;
+                }
+
+                result = new GitResult(failed.ExitCode, ReadOnlyMemory<byte>.Empty, failed.StandardError);
             }
 
-            if (result.ExitCode == 0)
+            var written = before.Where(file => StampOf(file.Content) != file.Stamp).Select(file => file.Content.Path).ToHashSet(StringComparer.Ordinal);
+            var isApplied = result.ExitCode == 0
+                || (CanBeApplied(result.StandardError)
+                    && await IsAppliedAsync(session, commit, changed, untracked, ExistingFiles(result.StandardError), written, token));
+
+            // git reports a conflict and leaves none in the index when it was not sure where the files of a renamed folder belong.
+            var isUncertain = !isApplied && !restoreIndex && !wasUnmerged && result.ExitCode == ConflictExitCode && written.Count > 0
+                && await IsAppliedAsync(session, commit, changed, untracked, existing: [], written, token);
+            if (isApplied || isUncertain)
             {
                 if (session.NotWritten is null)
                 {
-                    var untouched = before.Where(file => StampOf(file.Content) == file.Stamp).Select(file => file.Content.Path);
+                    var untouched = before.Select(file => file.Content.Path).Except(written, StringComparer.Ordinal);
                     await EnsureAppliedAsItWasAsync(session, commit, [.. before.Select(file => file.Content)], untouched.ToHashSet(StringComparer.Ordinal));
+                }
+
+                if (isUncertain)
+                {
+                    throw StashNotDroppedException.NotCertain();
                 }
 
                 if (pop && session.NotWritten is null)
                 {
-                    if (!restoreIndex && await FindOnlyStagedAsync(session, commit, changed, token) is { Count: > 0 } staged)
+                    if (!restoreIndex && await StashList.FindOnlyStagedAsync(session, commit, changed, token) is { Count: > 0 } staged)
                     {
                         throw StashNotDroppedException.HasStaged(staged);
                     }
@@ -255,6 +291,9 @@ public static class StashWriteService
             await ExplainRefusalAsync(failure);
             throw new GitRefusedException(OutputOf(result), failure);
 
+            bool CanBeApplied(string error) =>
+                ExistingFiles(error).Count > 0 || (!restoreIndex && error.Contains(NotUnstaged, StringComparison.Ordinal));
+
             // The exit code of a refusal is 1 or 128, by the version of git.
             async Task ExplainRefusalAsync(GitCommandFailedException refusal)
             {
@@ -269,6 +308,62 @@ public static class StashWriteService
                 }
             }
         }, cancellationToken);
+    }
+
+    /// <summary>The untracked files of a stash that git took for existing ones, when it complained of nothing else.</summary>
+    private static List<string> ExistingFiles(string standardError)
+    {
+        var lines = standardError.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !line.StartsWith("warning: ", StringComparison.Ordinal))
+            .ToList();
+        return lines is [.. var files, UntrackedNotRestored] && files.All(line => line.EndsWith(AlreadyExists, StringComparison.Ordinal))
+            ? files.ConvertAll(line => line[..^AlreadyExists.Length])
+            : [];
+    }
+
+    /// <summary>
+    /// Whether a stash is applied although git ended with an error. A file whose deletion was staged while it stayed in the folder
+    /// is among the tracked and among the untracked files of a stash. git brings it back with the tracked ones and then finds
+    /// that it exists. Older git says the same before it has brought back anything, so only the files count. That also goes for
+    /// what older git says when it only could not unstage a new file.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="changed">Its changed files.</param>
+    /// <param name="untracked">Its untracked files.</param>
+    /// <param name="existing">The untracked ones that git found.</param>
+    /// <param name="written">The files that git wrote; it leaves one alone that is as in the stash already.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    private static async Task<bool> IsAppliedAsync(
+        WriteSession session,
+        string stash,
+        TreeChanges changed,
+        IReadOnlyList<WrittenContent> untracked,
+        List<string> existing,
+        HashSet<string> written,
+        CancellationToken cancellationToken)
+    {
+        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
+        var twice = untracked.Intersect(changed.Contents.Concat(staged.OldContents)).ToList();
+        if (existing.Except(twice.Select(content => content.Path), StringComparer.Ordinal).Any() || await HasUnmergedFilesAsync(session, cancellationToken))
+        {
+            return false;
+        }
+
+        // git does not look at a file whose change is staged already.
+        var workingTree = session.Repository.WorkingTree!;
+        var others = (await TreeChanges.ToIndexAsync(session, stash, cancellationToken)).Files.ToHashSet(StringComparer.Ordinal);
+        var contents = changed.Contents.Where(content => others.Contains(content.Path)).Union(untracked).ToList();
+        return contents.TrueForAll(content => UnseenFiles.IsFile(workingTree, content.Path))
+            && changed.Deleted.Where(others.Contains).All(file => FileType.Of(Path.Combine(workingTree, file)) == FileKind.Missing)
+            && (await FindOthersAsync(session, contents.FindAll(content => !written.Contains(content.Path)), cancellationToken)).Count == 0;
+    }
+
+    /// <summary>The files that have another content than given; for a link that is not certain.</summary>
+    private static async Task<IReadOnlyList<string>> FindOthersAsync(WriteSession session, List<WrittenContent> contents, CancellationToken cancellationToken)
+    {
+        var ids = await FileObjectId.AsStoredAsync(session, [.. contents.Where(content => !content.IsLink).Select(content => content.Path)], cancellationToken);
+        return [.. contents.Where(content => ids.GetValueOrDefault(content.Path) != content.ObjectId).Select(content => content.Path)];
     }
 
     /// <summary>Compares the files with a stash that git has just applied.</summary>
@@ -307,32 +402,60 @@ public static class StashWriteService
     }
 
     /// <summary>
-    /// Older git takes everything out of the index before it restores what a stash has staged, and then refuses the stash
-    /// because the index is not as it was. A staged version that differs from the file would then be nowhere.
+    /// Checks that git can restore what a stash has staged. Older git takes everything out of the index before it does, and then
+    /// refuses the stash because the index is not as it was. A staged version that differs from the file would then be nowhere.
+    /// No git restores what was staged of a file with local changes, and it finds that out after it has applied the rest.
     /// </summary>
-    /// <exception cref="StashIndexConflictException">Something else is staged.</exception>
-    private static async Task EnsureIndexIsKeptAsync(WriteSession session, string stash, CancellationToken cancellationToken)
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="changed">What it changes in the folder; git refuses local changes of those files before it does anything.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="StashIndexConflictException">Something else is staged, or a file has local changes.</exception>
+    private static async Task EnsureIndexFitsAsync(WriteSession session, string stash, TreeChanges changed, CancellationToken cancellationToken)
     {
-        if (session.Repository.Capabilities.StashMergesIndex
-            || !(await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken)).IsAny
-            || !(await TreeChanges.ToIndexAsync(session, stash + "^2", cancellationToken)).IsAny
-            || !(await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).IsAny)
+        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
+        if (!staged.IsAny)
         {
             return;
         }
 
-        throw new StashIndexConflictException($"git {session.Repository.Capabilities.Version} restores staged changes only when nothing else is staged.");
+        var restored = await TreeChanges.ToIndexAsync(session, stash + "^2", cancellationToken);
+        if (!restored.IsAny)
+        {
+            return;
+        }
+
+        if (!session.Repository.Capabilities.StashMergesIndex && (await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).IsAny)
+        {
+            throw new StashIndexConflictException($"git {session.Repository.Capabilities.Version} restores staged changes only when nothing else is staged.");
+        }
+
+        // The index of older git would have a file and a folder of the same name after it.
+        if (!session.Repository.Capabilities.StashMergesIndex && FindInPlace(staged, restored) is { Count: > 0 } inPlace)
+        {
+            throw new StashIndexConflictException($"The stash has staged changes of {FilesInTheWayException.Name(inPlace)}. A file is in place of a folder there now, or the other way round.");
+        }
+
+        // A deleted file does not stop git, but something else in its place does.
+        var workingTree = session.Repository.WorkingTree!;
+        var files = staged.Files.Intersect(restored.Files, StringComparer.Ordinal).Except(changed.Files, StringComparer.Ordinal)
+            .Where(file => UnseenFiles.IsFile(workingTree, file) || UnseenFiles.ObstacleOf(workingTree, file) is not null)
+            .ToList();
+        if (files.Count > 0
+            && (await FilesInTheWay.FilesWithChangesAsync(session, cancellationToken)).Intersect(files, StringComparer.Ordinal).ToList() is { Count: > 0 } local)
+        {
+            throw new StashIndexConflictException($"The stash has staged changes of {FilesInTheWayException.Name(local)}, which {(local.Count == 1 ? "has" : "have")} other changes in the folder.");
+        }
     }
 
-    /// <summary>Finds the files that a stash has staged with another content than in the folder.</summary>
-    /// <param name="session">The write.</param>
-    /// <param name="stash">The commit of the stash.</param>
-    /// <param name="changed">What it has in the folder.</param>
-    /// <param name="cancellationToken">Cancels it.</param>
-    private static async Task<IReadOnlyList<string>> FindOnlyStagedAsync(WriteSession session, string stash, TreeChanges changed, CancellationToken cancellationToken)
+    /// <summary>The files that a stash has staged in place of a folder in the index, or in a folder in place of a file.</summary>
+    /// <param name="staged">What was staged.</param>
+    /// <param name="restored">What changes from the index of the stash to the current one.</param>
+    private static List<string> FindInPlace(TreeChanges staged, TreeChanges restored)
     {
-        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
-        return [.. staged.Contents.Except(changed.Contents).Select(content => content.Path).Order(StringComparer.Ordinal)];
+        var kept = restored.Added.Except(staged.Deleted, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        var directories = kept.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(StringComparer.Ordinal);
+        return [.. staged.Written.Select(file => file.Path).Where(file => directories.Contains(file) || RepositoryPath.DirectoriesOf(file).Any(kept.Contains))];
     }
 
     /// <summary>Finds the files because of which git never applies the stash, so that its message does not send the user in circles.</summary>
@@ -593,14 +716,66 @@ public static class StashWriteService
             return contents;
         }
 
-        // The stash takes away what it deletes before git gets to the untracked files. A file it only took out of the
-        // index is among its tracked and its untracked files, so git restores that one with the tracked ones.
-        Task<IReadOnlyList<string>> DeletedAsync(string tree) =>
-            ReadPathsAsync(session, ["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", commit + "^1", tree], cancellationToken);
-        string[] deleted = [.. await DeletedAsync(commit), .. await DeletedAsync(commit + "^2")];
-        inTheWay.RemoveAll(path => deleted.Any(file =>
-            file.Equals(path, StringComparison.OrdinalIgnoreCase) || file.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase)));
+        if (!session.Repository.Capabilities.StashWritesUntrackedLast)
+        {
+            throw new StashFilesInTheWayException(inTheWay);
+        }
+
+        // The stash takes away what it deletes before git gets to the untracked files, but leaves a file that git does not
+        // track any more. A file it only took out of the index is among its tracked and its untracked files, so git restores
+        // that one with the tracked ones. It needs that file itself to be there, not one in place of its folder.
+        var changed = await TreeChanges.BetweenAsync(session, commit + "^1", commit, cancellationToken);
+        var staged = await TreeChanges.BetweenAsync(session, commit + "^1", commit + "^2", cancellationToken);
+        var comparer = UnstorableFiles.IgnoresCase(workingTree) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var deleted = changed.Deleted.Intersect(await ReadPathsAsync(session, ["ls-files", "-z"], cancellationToken), comparer).ToHashSet(comparer);
+        var restored = staged.Deleted.Intersect(files, comparer).ToHashSet(comparer);
+        inTheWay.RemoveAll(path => FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory
+            ? HasOnly(deleted, workingTree, path)
+            : deleted.Contains(path) || restored.Contains(path));
+
+        // git leaves such a file alone when the stash has it unchanged, so it has to be the same now.
+        var unchanged = contents.Intersect(staged.OldContents).ExceptBy(changed.Files, content => content.Path, StringComparer.Ordinal)
+            .Where(content => UnseenFiles.IsFile(workingTree, content.Path))
+            .ToList();
+        inTheWay.AddRange(await FindOthersAsync(session, unchanged, cancellationToken));
         return inTheWay.Count > 0 ? throw new StashFilesInTheWayException(inTheWay) : contents;
+    }
+
+    /// <summary>
+    /// Checks that all files of a stash can be in one folder. git keeps a new file that was staged and deleted since, and next
+    /// to it the untracked file or folder that took its place. It applies the first and then stops at the second. Older git
+    /// also stops at a changed file that was taken out of the index, and at a deleted one with something untracked in its
+    /// place, because it has written the untracked ones before.
+    /// </summary>
+    /// <exception cref="StashFilesInTheWayException">They cannot.</exception>
+    private static void EnsureFitTogether(RepositoryContext repository, string stash, IReadOnlyList<WrittenContent> untracked, TreeChanges changed)
+    {
+        if (untracked.Count == 0)
+        {
+            return;
+        }
+
+        var comparer = UnstorableFiles.IgnoresCase(repository.WorkingTree!) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var written = changed.Written.Select(file => file.Path).ToHashSet(comparer);
+        var others = repository.Capabilities.StashWritesUntrackedLast ? written : written.Concat(changed.Deleted).ToHashSet(comparer);
+        var directories = others.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(comparer);
+        var displaced = untracked.Select(content => content.Path)
+            .Where(file => directories.Contains(file)
+                || RepositoryPath.DirectoriesOf(file).Any(others.Contains)
+                || (!repository.Capabilities.StashWritesUntrackedLast && written.Contains(file)))
+            .ToList();
+        if (displaced.Count > 0)
+        {
+            throw StashFilesInTheWayException.InTheStash(stash, displaced);
+        }
+    }
+
+    /// <summary>Whether nothing is left of a directory without the files. git does not remove an empty one that it did not empty itself.</summary>
+    private static bool HasOnly(HashSet<string> files, string workingTree, string directory)
+    {
+        var names = Directory.EnumerateFileSystemEntries(Path.Combine(workingTree, directory)).Select(entry => $"{directory}/{Path.GetFileName(entry)}").ToList();
+        return names.Count > 0
+            && names.TrueForAll(name => FileType.Of(Path.Combine(workingTree, name)) == FileKind.Directory ? HasOnly(files, workingTree, name) : files.Contains(name));
     }
 
     private static async Task<IReadOnlyList<string>> ReadPathsAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
@@ -658,11 +833,24 @@ public sealed class OperationNotStashableException(OperationInProgress running)
     public OperationInProgress Running => running;
 }
 
-/// <summary>Untracked files of a stash cannot be restored because something with their name exists; nothing was applied.</summary>
-public sealed class StashFilesInTheWayException(IReadOnlyList<string> paths)
-    : Exception("Untracked files of the stash exist in the working tree already. Nothing was applied: move or delete these files first.")
+/// <summary>Untracked files of a stash cannot be restored because something else is in their place; nothing was applied.</summary>
+public sealed class StashFilesInTheWayException : Exception
 {
-    public IReadOnlyList<string> Paths => paths;
+    public StashFilesInTheWayException(IReadOnlyList<string> paths)
+        : this(paths, "Untracked files of the stash exist in the working tree already. Nothing was applied: move or delete these files first.")
+    {
+    }
+
+    private StashFilesInTheWayException(IReadOnlyList<string> paths, string message)
+        : base(message) => Paths = paths;
+
+    public IReadOnlyList<string> Paths { get; }
+
+    /// <summary>The untracked files and the others of the stash are in place of each other.</summary>
+    internal static StashFilesInTheWayException InTheStash(string stash, IReadOnlyList<string> paths) => new(
+        paths,
+        "The stash has untracked files in the place of its other files, and git cannot bring back both. Nothing was applied. "
+        + $"In a terminal you can get the files one by one: 'git show {stash[..10]}^3:<path>' has an untracked one, 'git show {stash[..10]}:<path>' another.");
 }
 
 /// <summary>The staged part of a stash cannot be restored on top of the current index.</summary>

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, savedTabs, test } from './burl';
 
@@ -22,6 +22,16 @@ function makeSecondRepository(workDirectory: string): string {
   ]);
   writeFileSync(join(second, 'notes.txt'), 'two\n');
   return second;
+}
+
+/** The files of the commit messages being written. */
+function savedDrafts(workDirectory: string): string {
+  const directory = join(workDirectory, 'state', 'commit-drafts');
+  return existsSync(directory)
+    ? readdirSync(directory)
+        .map((name) => readFileSync(join(directory, name), 'utf8'))
+        .join('\n')
+    : '';
 }
 
 test('a start without a repository restores the tabs, their views and the active tab', async ({
@@ -150,6 +160,35 @@ function savedGroups(workDirectory: string): string[] {
   }
 }
 
+test('a commit message being written is there after a restart and after its tab was closed', async ({
+  openBurl,
+  restartBurl,
+  workDirectory,
+  fixtureRepository,
+}) => {
+  let page = await openBurl([fixtureRepository]);
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  const amend = page.getByRole('checkbox', { name: 'Amend last commit' });
+  await message.fill('Describe the change\n\nNot finished');
+  await amend.check();
+  await expect.poll(() => savedDrafts(workDirectory)).toMatch(/Not finished[^]*"Commit"/);
+
+  page = await restartBurl([], workDirectory);
+
+  await expect(message).toHaveValue('Describe the change\n\nNot finished');
+  await expect(amend).toBeChecked();
+  await amend.uncheck();
+  await message.fill('Describe it better');
+  await page.keyboard.press('Control+w');
+  await expect(message).toBeHidden();
+  await page.keyboard.press('Control+Shift+T');
+  await expect(message).toHaveValue('Describe it better');
+  await expect(amend).not.toBeChecked();
+
+  await message.fill('');
+  await expect.poll(() => savedDrafts(workDirectory)).toBe('');
+});
+
 test('tabs can be grouped, and a group keeps its name, colour and state across a restart', async ({
   openBurl,
   restartBurl,
@@ -187,7 +226,7 @@ test('tabs can be grouped, and a group keeps its name, colour and state across a
 
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await group.click();
-  await expect(tabLinks).toHaveText(['fixture', 'second']);
+  await expect(tabLinks).toHaveText(['second', 'fixture']);
   await group.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit group…' }).click();
   await expect(editor.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
@@ -197,6 +236,6 @@ test('tabs can be grouped, and a group keeps its name, colour and state across a
   await group.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Ungroup' }).click();
   await expect(tabs.getByRole('button', { name: /^Group / })).toHaveCount(0);
-  await expect(tabLinks).toHaveText(['fixture', 'second']);
+  await expect(tabLinks).toHaveText(['second', 'fixture']);
   await expect.poll(() => savedGroups(workDirectory)).toEqual([]);
 });

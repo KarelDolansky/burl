@@ -5,7 +5,7 @@ import { subscribeAppEvent, takeLaunchRequests, type LaunchRequest } from '../ap
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { openRepository } from '../api/repositories';
-import { restorePreviousTabs, restorePreviousTabsAtStartup } from '../api/appState';
+import { fetchTabs, restorePreviousTabs, restorePreviousTabsAtStartup } from '../api/appState';
 import { targetSearch } from '../changes/scope';
 import { compareSearch } from '../compare/compareUrl';
 import { filesTargetSearch } from '../files/filesUrl';
@@ -38,7 +38,8 @@ function launchRoute(id: string, request: LaunchRequest): string {
  * the History view, a `burl blame` or `burl log -L` target that of the Files view, a `burl diff a..b` target that of
  * the Compare view. A request that fails does not stop the others; the tab session keeps why. At the start of the window, a launch that opened no
  * repository restores the tabs of the last session instead: first those that open at once, then the ones on servers and
- * slow drives, which keep neither the first ones nor a later launch waiting.
+ * slow drives, which keep neither the first ones nor a later launch waiting. A page that was loaded again gets the views
+ * and groups back that its tabs had.
  */
 export function useLaunchRequests(): void {
   const queryClient = useQueryClient();
@@ -68,6 +69,14 @@ export function useLaunchRequests(): void {
       }
       return lastRoute;
     };
+    const restoreAfterReload = async () => {
+      try {
+        const { tabs, groups } = await fetchTabs();
+        session.restore(tabs, groups);
+      } catch (failure) {
+        report(failure);
+      }
+    };
     const restoreLastSession = async () => {
       const from = startPage.current;
       try {
@@ -81,10 +90,13 @@ export function useLaunchRequests(): void {
       session.settleStartup();
     };
     const openRequested = async (atStartup: boolean) => {
-      const lastRoute = await openAll().catch((failure: unknown) => {
-        report(failure);
-        return null;
-      });
+      const [lastRoute] = await Promise.all([
+        openAll().catch((failure: unknown) => {
+          report(failure);
+          return null;
+        }),
+        atStartup ? restoreAfterReload() : undefined,
+      ]);
       if (atStartup) {
         await restoreLastSession();
       }

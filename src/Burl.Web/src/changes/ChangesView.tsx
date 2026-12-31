@@ -29,11 +29,13 @@ import { useStashActions } from '../stashes/useStashActions';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList, type ChangeListHandle, type ListAction } from './ChangeList';
 import { CommitBox } from './CommitBox';
+import { CommitDraftNotice } from './CommitDraftNotice';
 import { sideAction } from './conflictActions';
 import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
 import { TooLargeToCopy } from './TooLargeToCopy';
 import { UndoDiscardBar } from './UndoDiscardBar';
+import { useSavedCommitDraft } from './useCommitDraft';
 import { useLeaving } from './useLeaving';
 import { useWorkingTreeWrites } from './useWorkingTreeWrites';
 import { WriteTrustDialog } from './WriteTrustDialog';
@@ -247,6 +249,7 @@ export function ChangesView() {
     queryFn: ({ signal }) => fetchCommitMessageHelp(repoId, signal),
     enabled: writable,
   });
+  const savedDraft = useSavedCommitDraft(repoId, writable && !isBare);
 
   /** What an action on `item` changes: the whole selection when the item is part of it, else the item. */
   const targetsOf = (item: ChangeItem) =>
@@ -566,7 +569,14 @@ export function ChangesView() {
               actions={menuActions(menu.item)}
             />
           )}
-          {writable && !isBare && status.data !== undefined && (
+          {writable && !isBare && savedDraft.failure !== null && (
+            <CommitDraftNotice
+              failure={savedDraft.failure}
+              onRead={savedDraft.read}
+              onStartNew={savedDraft.startNew}
+            />
+          )}
+          {writable && !isBare && savedDraft.isLoaded && status.data !== undefined && (
             <CommitBox
               key={operation?.details?.incoming ?? undefined}
               repoId={repoId}

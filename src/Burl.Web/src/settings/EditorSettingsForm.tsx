@@ -60,6 +60,15 @@ function sameSettings(a: EditorSettings, b: EditorSettings): boolean {
   );
 }
 
+const title = 'External editor';
+const terminalLabel = 'Terminal command for terminal editors';
+
+const modes: readonly { value: Mode; label: string }[] = [
+  { value: 'automatic', label: 'Automatic' },
+  { value: 'preset', label: 'A known editor' },
+  { value: 'command', label: 'A command' },
+];
+
 /**
  * External editor settings: automatic detection, a known editor or a command template, and the terminal
  * command for terminal editors. Shows the editor files open in and opens a sample file in it to test it.
@@ -70,7 +79,7 @@ export function EditorSettingsForm() {
   if (settings.data === undefined || editor.data === undefined) {
     const failure = settings.error ?? editor.error;
     return (
-      <SettingsSection title="External editor">
+      <SettingsSection title={title}>
         {failure !== null ? <ErrorMessage error={failure} /> : <p className="text-muted">Loading…</p>}
       </SettingsSection>
     );
@@ -99,14 +108,17 @@ function EditorForm({ saved, editor }: { saved: EditorSettings; editor: EditorIn
     test.reset();
   };
 
-  const modes: { value: Mode; label: string }[] = [
-    { value: 'automatic', label: 'Automatic' },
-    { value: 'preset', label: 'A known editor' },
-    { value: 'command', label: 'A command' },
-  ];
-
   return (
-    <SettingsSection title="External editor">
+    <SettingsSection
+      title={title}
+      words={[
+        editor.name,
+        terminalLabel,
+        'open files with',
+        ...modes.map(({ label }) => label),
+        ...editor.presets.map(({ name }) => name),
+      ]}
+    >
       <p>
         Files open in <span className="font-semibold">{editor.name}</span> ({sources[editor.source]}).
       </p>
@@ -165,7 +177,7 @@ function EditorForm({ saved, editor }: { saved: EditorSettings; editor: EditorIn
         </div>
       )}
       <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-terminal`}>Terminal command for terminal editors</label>
+        <label htmlFor={`${id}-terminal`}>{terminalLabel}</label>
         <input
           id={`${id}-terminal`}
           spellCheck={false}

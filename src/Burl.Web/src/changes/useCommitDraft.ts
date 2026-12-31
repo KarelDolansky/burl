@@ -1,93 +1,97 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useRepositoryStates, useStateValue } from '../app/useRepositoryState';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { Amendment } from '../api/commitDraft';
+import { useRepositoryStates } from '../app/useRepositoryState';
+import { commitDraftOf } from './commitDraftKeeper';
 
-const stateName = 'changes.commit-draft';
-const storageKey = (repoId: string) => `burl.commit-draft.${repoId}`;
+function useKeeper(repoId: string) {
+  return commitDraftOf(useRepositoryStates().of(repoId), repoId);
+}
 
-/**
- * The commit message being written, null while there is none. It is kept per repository, also for a reload of the
- * window.
- */
+/** Reads the message saved before this page, and tells when it is there or why it cannot be read or saved. */
+export function useSavedCommitDraft(repoId: string, enabled: boolean) {
+  const keeper = useKeeper(repoId);
+  useEffect(() => {
+    if (enabled) {
+      void keeper.load();
+    }
+  }, [keeper, enabled]);
+  const isLoaded = useSyncExternalStore(keeper.subscribe, keeper.isLoaded);
+  const failure = useSyncExternalStore(keeper.subscribe, keeper.getFailure);
+  return useMemo(
+    () => ({
+      isLoaded,
+      failure,
+      read: () => {
+        void keeper.load();
+      },
+      startNew: () => {
+        keeper.startNew();
+      },
+    }),
+    [keeper, isLoaded, failure],
+  );
+}
+
+/** The commit message being written, null while there is none. It is kept per repository, also for the next start. */
 export function useCommitDraft(repoId: string) {
-  const state = useRepositoryStates().of(repoId);
-  const stored = sessionStorage.getItem(storageKey(repoId));
-  const draft = useStateValue(state, stateName, stored);
+  const keeper = useKeeper(repoId);
+  const draft = useSyncExternalStore(keeper.subscribe, keeper.get).message;
 
   const change = useCallback(
     (text: string) => {
-      const next = text === '' ? null : text;
-      if (next === null) {
-        sessionStorage.removeItem(storageKey(repoId));
-      } else {
-        sessionStorage.setItem(storageKey(repoId), next);
-      }
-      state.set(stateName, next);
+      keeper.change({ message: text === '' ? null : text });
     },
-    [repoId, state],
+    [keeper],
   );
 
   /** Puts a message back into the box, in front of what the user wrote meanwhile. */
   const restore = useCallback(
     (message: string) => {
-      const current = state.get(stateName, sessionStorage.getItem(storageKey(repoId)))?.trim() ?? '';
+      const current = keeper.get().message?.trim() ?? '';
       change(current === '' || current === message ? message : `${message}\n\n${current}`);
     },
-    [change, repoId, state],
+    [change, keeper],
   );
 
   /** Writes `text` into the box unless the user has written something. */
   const fill = useCallback(
     (text: string) => {
-      const current = state.get(stateName, sessionStorage.getItem(storageKey(repoId)));
-      if (current === null || current.trim() === '') {
+      if ((keeper.get().message ?? '').trim() === '') {
         change(text);
       }
     },
-    [change, repoId, state],
+    [change, keeper],
   );
 
   /** Changes the draft unless it is no longer `expected`: the user went on writing meanwhile. */
   const replace = useCallback(
     (expected: string | null, text: string) => {
-      if (state.get(stateName, sessionStorage.getItem(storageKey(repoId))) === expected) {
+      if (keeper.get().message === expected) {
         change(text);
       }
     },
-    [change, repoId, state],
+    [change, keeper],
   );
 
-  return useMemo(() => ({ draft, change, fill, replace, restore }), [draft, change, fill, replace, restore]);
-}
+  /** Saves the message now, so that the server knows it when it is committed. */
+  const save = useCallback(() => {
+    void keeper.save();
+  }, [keeper]);
 
-/** The commit that the next one replaces. */
-export interface Amendment {
-  commit: string;
-  /** Its message is still to be read and filled in, because nothing was written when the user chose to amend. */
-  fills: boolean;
-  /** The message that was filled in. */
-  message: string | null;
+  return useMemo(
+    () => ({ draft, change, fill, replace, restore, save }),
+    [draft, change, fill, replace, restore, save],
+  );
 }
-
-const amendmentName = 'changes.amendment';
-const amendmentKey = (repoId: string) => `burl.commit-amendment.${repoId}`;
 
 /** What the user chose to amend, or null. It is kept like the draft, which may hold the message of that commit. */
 export function useAmendment(repoId: string): [Amendment | null, (next: Amendment | null) => void] {
-  const state = useRepositoryStates().of(repoId);
-  const [stored] = useState(() => {
-    const text = sessionStorage.getItem(amendmentKey(repoId));
-    return text === null ? null : (JSON.parse(text) as Amendment);
-  });
+  const keeper = useKeeper(repoId);
   const change = useCallback(
     (next: Amendment | null) => {
-      if (next === null) {
-        sessionStorage.removeItem(amendmentKey(repoId));
-      } else {
-        sessionStorage.setItem(amendmentKey(repoId), JSON.stringify(next));
-      }
-      state.set(amendmentName, next);
+      keeper.change({ amendment: next });
     },
-    [repoId, state],
+    [keeper],
   );
-  return [useStateValue(state, amendmentName, stored), change];
+  return [useSyncExternalStore(keeper.subscribe, keeper.get).amendment, change];
 }

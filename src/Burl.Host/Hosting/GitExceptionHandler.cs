@@ -218,7 +218,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "operation-not-stashable", "Changes not stashed", notStashable.Message),
                 ("operation", notStashable.Running.ToString())),
             FilesInTheWayException inTheWay => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "files-in-the-way", "Files would be overwritten", inTheWay.Message),
+                Problem(StatusCodes.Status409Conflict, "files-in-the-way", inTheWay.Kind == InTheWay.NotTracked ? "Files would be overwritten" : "Staged changes would be lost", inTheWay.Message),
                 ("paths", inTheWay.Paths)),
             LocalChangesInTheWayException changes => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "local-changes-in-the-way", "Changes not committed", changes.Message),
@@ -226,6 +226,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             MarkedFilesChangedException marked => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "marked-files-changed", "Changes would be lost", marked.Message),
                 ("paths", marked.Paths)),
+            MarkedFilesResetException => Problem(StatusCodes.Status409Conflict, "marked-files-reset", "Changes not put back", exception.Message),
             StashFilesInTheWayException inTheWay => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-files-in-the-way", "Stash not applied", inTheWay.Message),
                 ("paths", inTheWay.Paths)),

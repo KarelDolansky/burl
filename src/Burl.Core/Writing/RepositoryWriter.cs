@@ -239,21 +239,13 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
             await Task.WhenAll(PrepareAsync(session, untilStarted), index);
             result = await write(session, whileRunning);
         }
-        catch (Exception exception) when (session.PutAside is not null)
+        catch (Exception exception) when (session.NotPutBack is not null)
         {
-            throw session.PutAside.ToException(repository, StoppedIn(exception) ?? exception);
+            throw new MarkedFilesResetException(session.NotPutBack, ReasonOf(session, repository, exception) ?? exception);
         }
-        catch (Exception exception) when (StoppedIn(exception) is { } stopped)
+        catch (Exception exception) when (ReasonOf(session, repository, exception) is { } reason)
         {
-            throw stopped;
-        }
-        catch (Exception exception) when (session.NotWritten is not null && exception is GitCommandFailedException or GitRefusedException)
-        {
-            throw FilesNotWrittenException.Of(session.NotWritten, exception);
-        }
-        catch (GitCommandFailedException failed)
-        {
-            throw new GitRefusedException(failed.StandardError.Trim(), failed);
+            throw reason;
         }
         finally
         {
@@ -266,6 +258,24 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         }
 
         return session.NotWritten is { } output ? throw FilesNotWrittenException.Of(output, failure: null) : result;
+    }
+
+    /// <summary>What the user is told instead of a failure; null when the failure says it itself.</summary>
+    private static Exception? ReasonOf(WriteSession session, RepositoryContext repository, Exception exception)
+    {
+        var stopped = StoppedIn(exception);
+        if (session.PutAside is { } changes)
+        {
+            return changes.ToException(repository, stopped ?? exception);
+        }
+
+        return (stopped, session.NotWritten, exception) switch
+        {
+            ({ }, _, _) => stopped,
+            (_, { } output, GitCommandFailedException or GitRefusedException) => FilesNotWrittenException.Of(output, exception),
+            (_, _, GitCommandFailedException failed) => new GitRefusedException(failed.StandardError.Trim(), failed),
+            _ => null,
+        };
     }
 
     /// <summary>A command that did not come to its end has said nothing about it, and what it has said is not the reason.</summary>

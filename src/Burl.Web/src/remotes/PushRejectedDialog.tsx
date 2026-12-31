@@ -1,13 +1,10 @@
 import type { ReplacedCommits } from '../api/problem';
 import { ChoiceDialog, type Choice } from '../ui/ChoiceDialog';
-import { visibleText } from '../ui/visibleText';
+import { commitCount } from './commitCount';
+import { CommitLines } from './CommitLines';
 import type { RemoteOperations, RemoteQuestion } from './useRemoteOperations';
 
 type PushRejectedQuestion = Extract<RemoteQuestion, { kind: 'push-rejected' }>;
-
-function commits(count: number): string {
-  return count === 1 ? '1 commit' : `${String(count)} commits`;
-}
 
 function explain({ reason, branch, replaced }: PushRejectedQuestion): string {
   switch (reason) {
@@ -26,24 +23,14 @@ function explain({ reason, branch, replaced }: PushRejectedQuestion): string {
 
 /** What a forced push deletes from the remote branch. */
 function ReplacedList({ replaced }: { replaced: ReplacedCommits }) {
-  const more = replaced.count - replaced.latest.length;
   return (
     <>
       <p className="font-semibold">
         {replaced.isWholeBranch
-          ? `A forced push deletes the whole history of the remote branch, ${commits(replaced.count)}:`
-          : `A forced push deletes ${commits(replaced.count)} from the remote branch:`}
+          ? `A forced push deletes the whole history of the remote branch, ${commitCount(replaced.count)}:`
+          : `A forced push deletes ${commitCount(replaced.count)} from the remote branch:`}
       </p>
-      <ul className="max-h-60 overflow-auto" aria-label="Commits that a forced push deletes">
-        {replaced.latest.map((commit) => (
-          <li key={commit.id} className="flex gap-2">
-            <span className="shrink-0 font-mono text-small text-muted">{commit.id.slice(0, 7)}</span>
-            <span className="min-w-0 flex-1 truncate">{visibleText(commit.subject)}</span>
-            <span className="max-w-[40%] shrink-0 truncate text-muted">{visibleText(commit.author)}</span>
-          </li>
-        ))}
-        {more > 0 && <li className="text-muted">and {commits(more)} before</li>}
-      </ul>
+      <CommitLines commits={replaced} label="Commits that a forced push deletes" />
     </>
   );
 }

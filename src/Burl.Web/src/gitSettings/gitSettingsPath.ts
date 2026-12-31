@@ -1,6 +1,8 @@
-/** The URL of the settings of git for all repositories, or as they hold in one of them. */
-export function gitSettingsPath(repoId: string | null): string {
-  return repoId === null
-    ? '/git-settings'
-    : `/git-settings?${new URLSearchParams({ repo: repoId }).toString()}`;
+/** The URL of the settings of git for all repositories, or as they hold in one of them; `search` is in the search field. */
+export function gitSettingsPath(repoId: string | null, search = ''): string {
+  const query = new URLSearchParams({
+    ...(repoId === null ? {} : { repo: repoId }),
+    ...(search === '' ? {} : { search }),
+  }).toString();
+  return query === '' ? '/git-settings' : `/git-settings?${query}`;
 }

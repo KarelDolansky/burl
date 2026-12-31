@@ -211,7 +211,7 @@ public sealed class SharedRefFilesTests : IDisposable
         _repository.Git("switch", "--quiet", "--create", "fix/two");
         _repository.Git("remote", "add", "origin", _repository.Path);
 
-        (await Should.ThrowAsync<RefFileSharedException>(() => RemoteService.PushAsync(Writers.CreateTrusting(), context, "fix/two", "origin", forceWithLease: false, progress: null, TimeSpan.FromMinutes(1), Token)))
+        (await Should.ThrowAsync<RefFileSharedException>(() => RemoteService.PushAsync(Writers.CreateTrusting(), context, "fix/two", "origin", commit: null, forceWithLease: false, progress: null, TimeSpan.FromMinutes(1), Token)))
             .Message.ShouldContain("Switch to 'Fix/two' first");
         await BranchService.SwitchAsync(Writers.CreateTrusting(), context, "Fix/two", leftCommit: null, Token);
 

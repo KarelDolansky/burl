@@ -46,6 +46,9 @@ public static class ReadOnlyCommandPolicy
 
     private static readonly string[][] FixedCommands = [CurrentBranch, Check];
 
+    /// <summary>Read where git pushes to and fetches from. The only forms of <c>remote</c> allowed, with the name of one, because others change the configuration.</summary>
+    private static readonly string[][] Addresses = [["remote", "get-url", "--push", "--all"], ["remote", "get-url", "--all"]];
+
     /// <summary>Options that write files or run programs, rejected in any allowed command (before <c>--</c>).</summary>
     private static readonly string[] ForbiddenOptionPrefixes = ["--output", "--ext-diff", "--textconv", "--filters", "--exec", "--ignore-submodules"];
 
@@ -114,6 +117,16 @@ public static class ReadOnlyCommandPolicy
             if (!arguments.SequenceEqual(only, StringComparer.Ordinal))
             {
                 throw NotAllowed(request, $"only 'git {string.Join(' ', only)}' is allowed");
+            }
+
+            return;
+        }
+
+        if (subcommand == "remote")
+        {
+            if (arguments[^1].StartsWith('-') || !Addresses.Any(form => arguments.SkipLast(1).SequenceEqual(form, StringComparer.Ordinal)))
+            {
+                throw NotAllowed(request, $"only {string.Join(" and ", Addresses.Select(form => $"'git {string.Join(' ', form)}'"))} with the name of a remote are allowed");
             }
 
             return;
