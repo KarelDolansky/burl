@@ -11,7 +11,7 @@ namespace Burl.Core.Tests.Writing;
 /// <summary>git gives up a merge, resets the files and brings back the local changes, or does not.</summary>
 public sealed class MergeRollbackTests : IDisposable
 {
-    private const string Mine = "mine\n";
+    private const string Mine = "my change\n";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
     private readonly TestRepository _repository = TestRepository.Create();
 
