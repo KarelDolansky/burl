@@ -15,8 +15,8 @@ function show(choices: Partial<HeadChoices>, answer?: Handler) {
       return answer?.(request, url) ?? json({ id: 'repair-1' });
     },
   });
-  const onRepaired = vi.fn(() => Promise.resolve());
   const onClose = vi.fn();
+  const onRepaired = vi.fn(() => Promise.resolve());
   render(
     <QueryClientProvider client={new QueryClient()}>
       <HeadRepairDialog
@@ -39,17 +39,16 @@ describe('HeadRepairDialog', () => {
   });
 
   it('suggests no branch when nothing tells which one it was', async () => {
-    const { bodies, onRepaired, onClose } = show({ branches: ['main', 'topic'] });
+    const { bodies, onRepaired } = show({ branches: ['main', 'topic'] });
 
     expect(repairButton().disabled).toBe(true);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'topic' } });
     fireEvent.click(repairButton());
 
     await vi.waitFor(() => {
-      expect(onClose).toHaveBeenCalledOnce();
+      expect(onRepaired).toHaveBeenCalledWith('repair-1', { branch: 'topic', commit: null });
     });
     expect(bodies).toEqual([{ path: '/work/app', branch: 'topic', commit: null }]);
-    expect(onRepaired).toHaveBeenCalledWith('repair-1', { branch: 'topic', commit: null });
   });
 
   it('suggests no branch that another working tree has checked out', () => {
@@ -108,16 +107,15 @@ describe('HeadRepairDialog', () => {
   });
 
   it('writes HEAD only once when only what follows failed', async () => {
-    const { bodies, onRepaired, onClose } = show({ branch: 'main', branches: ['main'] });
+    const { bodies, onRepaired } = show({ branch: 'main', branches: ['main'] });
     onRepaired.mockRejectedValueOnce(new Error('The repository did not open.'));
 
     fireEvent.click(repairButton());
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
 
     await vi.waitFor(() => {
-      expect(onClose).toHaveBeenCalledOnce();
+      expect(onRepaired).toHaveBeenCalledTimes(2);
     });
     expect(bodies).toHaveLength(1);
-    expect(onRepaired).toHaveBeenCalledTimes(2);
   });
 });

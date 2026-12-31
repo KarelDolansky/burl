@@ -35,6 +35,7 @@ export function OpenAfterHeadRepair({
           session.dismissOpenFailure(failure);
         }
         session.setSkipped(session.skipped().filter((tab) => tab.path !== path));
+        onClose();
       }}
       onClose={onClose}
     />

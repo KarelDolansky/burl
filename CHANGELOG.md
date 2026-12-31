@@ -16,6 +16,7 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 ### Bug fixes
 
 - **push:** Push nothing when the branch has moved since the dialog showed what would be sent, and show it again
+- **repair:** Show what else is damaged after `HEAD` was repaired again in an open repository, instead of closing the dialog
 - **ui:** Keep dialogs inside the window: a long remote address ran out of the push dialog, and a high dialog out of a low window
 - **tabs:** Keep the groups of the tabs, and the view of each, when the page is loaded again
 - **tabs:** Lose none of the quick keys that open closed tabs again, also while a tab is still closing

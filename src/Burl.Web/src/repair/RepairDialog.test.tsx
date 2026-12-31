@@ -278,7 +278,7 @@ describe('RepairDialog', () => {
       () => json(whole),
     ];
     const bodies: unknown[] = [];
-    show({
+    const { onClose } = show({
       [`GET ${repair}`]: () => answers.shift()?.() ?? json(whole),
       'POST /api/repos/repair-head': async (request) => {
         bodies.push(await request.json());
@@ -294,6 +294,7 @@ describe('RepairDialog', () => {
     expect(await screen.findByText(/^No damaged files were found/)).toBeDefined();
     expect(bodies).toEqual([{ path: '/work/app', branch: 'topic', commit: null }]);
     expect(screen.getByRole('region', { name: 'Repaired' }).textContent).toContain('the branch topic');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('cannot be closed while it repairs', async () => {
