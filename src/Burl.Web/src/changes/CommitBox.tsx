@@ -116,7 +116,13 @@ export function CommitBox({
   onUndoCommit: (branch: string | null, commit: string) => void;
 }) {
   const keymap = useKeymap();
-  const { draft, change: changeDraft, fill: fillDraft, replace: replaceDraft } = useCommitDraft(repoId);
+  const {
+    draft,
+    change: changeDraft,
+    fill: fillDraft,
+    replace: replaceDraft,
+    save: saveDraft,
+  } = useCommitDraft(repoId);
   const [cleared, setCleared] = useState(false);
   const initial = (operation === null ? template : operation.message) ?? '';
   const message = draft ?? (cleared ? '' : initial);
@@ -199,6 +205,7 @@ export function CommitBox({
       return;
     }
     setCommitted(null);
+    saveDraft();
     onCommit(branch, message, amend ? amendment.commit : null, (result) => {
       setCommitted(result);
       setAhead({ commit: result.id, head });

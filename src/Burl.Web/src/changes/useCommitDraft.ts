@@ -7,15 +7,29 @@ function useKeeper(repoId: string) {
   return commitDraftOf(useRepositoryStates().of(repoId), repoId);
 }
 
-/** Reads the message saved before this page, and tells when it is there. */
-export function useSavedCommitDraft(repoId: string, enabled: boolean): boolean {
+/** Reads the message saved before this page, and tells when it is there or why it cannot be read or saved. */
+export function useSavedCommitDraft(repoId: string, enabled: boolean) {
   const keeper = useKeeper(repoId);
   useEffect(() => {
     if (enabled) {
       void keeper.load();
     }
   }, [keeper, enabled]);
-  return useSyncExternalStore(keeper.subscribe, keeper.isLoaded);
+  const isLoaded = useSyncExternalStore(keeper.subscribe, keeper.isLoaded);
+  const failure = useSyncExternalStore(keeper.subscribe, keeper.getFailure);
+  return useMemo(
+    () => ({
+      isLoaded,
+      failure,
+      read: () => {
+        void keeper.load();
+      },
+      startNew: () => {
+        keeper.startNew();
+      },
+    }),
+    [keeper, isLoaded, failure],
+  );
 }
 
 /** The commit message being written, null while there is none. It is kept per repository, also for the next start. */
@@ -59,7 +73,15 @@ export function useCommitDraft(repoId: string) {
     [change, keeper],
   );
 
-  return useMemo(() => ({ draft, change, fill, replace, restore }), [draft, change, fill, replace, restore]);
+  /** Saves the message now, so that the server knows it when it is committed. */
+  const save = useCallback(() => {
+    void keeper.save();
+  }, [keeper]);
+
+  return useMemo(
+    () => ({ draft, change, fill, replace, restore, save }),
+    [draft, change, fill, replace, restore, save],
+  );
 }
 
 /** What the user chose to amend, or null. It is kept like the draft, which may hold the message of that commit. */

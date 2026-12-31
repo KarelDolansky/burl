@@ -55,14 +55,56 @@ describe('CommitDraftKeeper', () => {
     expect(keeper.get().message).toBe('New');
   });
 
-  it('is usable when the saved message cannot be read', async () => {
+  it('does not replace a saved message that cannot be read', async () => {
+    let status = 500;
+    stored = { message: 'Earlier', amendment: null };
+    mockApi({
+      [`GET ${url}`]: () => json(status === 200 ? stored : { title: 'Failed' }, status),
+      [`PUT ${url}`]: async (request) => {
+        saves.push((await request.json()) as CommitDraft);
+        return answer();
+      },
+    });
+    const keeper = new CommitDraftKeeper('r1');
+    await keeper.load();
+    expect(keeper.isLoaded()).toBe(false);
+    expect(keeper.getFailure()?.kind).toBe('read');
+
+    const reloaded = new CommitDraftKeeper('r1');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(reloaded.isLoaded()).toBe(false);
+    expect(saves).toEqual([]);
+
+    status = 200;
+    await keeper.load();
+    expect(keeper.get()).toEqual(stored);
+    expect(keeper.getFailure()).toBeNull();
+  });
+
+  it('begins a new message instead of one that cannot be read when the user wants it', async () => {
     mockApi({ [`GET ${url}`]: () => json({ title: 'Failed' }, 500) });
     const keeper = new CommitDraftKeeper('r1');
-
     await keeper.load();
+
+    keeper.startNew();
 
     expect(keeper.isLoaded()).toBe(true);
     expect(keeper.get()).toEqual(none);
+    expect(keeper.getFailure()).toBeNull();
+  });
+
+  it('reads a message again after a reload when nothing is unsaved', async () => {
+    const keeper = new CommitDraftKeeper('r1');
+    keeper.change({ message: 'Typed' });
+    await vi.advanceTimersByTimeAsync(300);
+    stored = none;
+
+    const reloaded = new CommitDraftKeeper('r1');
+    await reloaded.load();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(reloaded.get()).toEqual(none);
+    expect(saves).toEqual([{ message: 'Typed', amendment: null }]);
   });
 
   it('saves once after several changes, and an empty message at once', async () => {
@@ -113,12 +155,14 @@ describe('CommitDraftKeeper', () => {
     const keeper = new CommitDraftKeeper('r1');
     keeper.change({ message: 'a' });
     await keeper.save();
+    expect(keeper.getFailure()?.kind).toBe('save');
     answer = () => Promise.resolve(new Response(null, { status: 204 }));
 
     keeper.change({ amendment: { commit: 'c1', fills: false, message: null } });
     await vi.advanceTimersByTimeAsync(300);
 
     expect(saves.at(-1)).toEqual({ message: 'a', amendment: { commit: 'c1', fills: false, message: null } });
+    expect(keeper.getFailure()).toBeNull();
   });
 
   it('keeps an unsaved change when the page is loaded again, and saves it', async () => {
