@@ -79,7 +79,11 @@ public sealed record PushPreview(
 
         var pushed = await AddressesAsync(["remote", "get-url", "--push", "--all", remote]);
         var fetched = await AddressesAsync(["remote", "get-url", "--all", remote]) is [var first, ..] ? first : null;
-        var tracking = FetchTargets.TrackingRefOf(config, remote, source) is { } target && target.StartsWith(RemoteBranches, StringComparison.Ordinal) ? target : null;
+        var tracking = !FetchTargets.LeavesOut(config, remote, source)
+            && FetchTargets.TrackingRefOf(config, remote, source) is { } target
+            && target.StartsWith(RemoteBranches, StringComparison.Ordinal)
+                ? target
+                : null;
         IReadOnlyList<string> known;
         RemoteBranchState state;
         if (tracking is not null && await ResolveAsync(tracking) is { } there)
