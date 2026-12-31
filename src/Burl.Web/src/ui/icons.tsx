@@ -13,6 +13,7 @@ function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className="shrink-0"
       {...props}
     >
       {children}

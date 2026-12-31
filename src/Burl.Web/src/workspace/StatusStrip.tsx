@@ -38,10 +38,24 @@ function headLabel(status: RepositoryStatus): string {
   return `detached at ${branch.commit.slice(0, 7)}`;
 }
 
-function changesLabel(status: RepositoryStatus): string {
-  const { staged, unstaged, untracked, conflicted } = status.changes;
-  const total = staged + unstaged + untracked + conflicted;
-  return total === 0 ? 'clean' : `${String(total)} ${total === 1 ? 'change' : 'changes'}`;
+function countLabel(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** Conflicts are apart from the other changes, because they stop the next commit. */
+function ChangeCounts({ changes }: { changes: RepositoryStatus['changes'] }) {
+  const { conflicted } = changes;
+  const others = changes.staged + changes.unstaged + changes.untracked;
+  const pill = 'shrink-0 rounded-full px-2 leading-[1.7] font-semibold';
+  if (conflicted === 0 && others === 0) {
+    return <span className={`${pill} text-status-ok`}>✓ clean</span>;
+  }
+  return (
+    <>
+      {conflicted > 0 && <span className={`${pill} bg-del-bg`}>{countLabel(conflicted, 'conflict')}</span>}
+      {others > 0 && <span className={`${pill} bg-mod-bg`}>{countLabel(others, 'change')}</span>}
+    </>
+  );
 }
 
 /** The pull request of the current branch on GitHub, opening it in the Pull requests view. */
@@ -91,19 +105,19 @@ export function StatusStrip({
   const status = useRepositoryStatus(repoId);
 
   return (
-    <div className="flex h-[34px] shrink-0 items-center gap-2 border-b border-border bg-panel px-pad text-small">
+    <div className="flex h-[calc(var(--pane-head-h)+6px)] shrink-0 items-center gap-2 border-b border-border bg-panel px-pad text-small">
       {status.data === undefined ? (
         <span className="text-muted">{status.isError ? 'Status unavailable' : 'Loading…'}</span>
       ) : (
         <>
           {onSwitchBranch === undefined ? (
-            <span className="font-semibold">{headLabel(status.data)}</span>
+            <span className="truncate text-[1.25em] font-semibold">{headLabel(status.data)}</span>
           ) : (
             <button
               type="button"
               aria-haspopup="dialog"
               title={keymap.describe('Switch to another branch', 'branch.switch')}
-              className="flex h-6 min-w-0 items-center gap-1.5 rounded-ui border border-border bg-bg px-2 text-[14px] font-semibold hover:bg-hover"
+              className="flex min-w-0 items-center gap-1.5 rounded-ui border border-border bg-bg px-2 text-[1.25em] leading-[1.6] font-semibold hover:bg-hover"
               onClick={onSwitchBranch}
             >
               <BranchIcon size={14} />
@@ -120,7 +134,7 @@ export function StatusStrip({
                   ↑{status.data.branch.ahead} ↓{status.data.branch.behind}
                 </Pill>
               )}
-              <span className="text-muted">
+              <span className="min-w-0 truncate text-muted">
                 {status.data.branch.isUpstreamGone === true
                   ? `${visibleText(status.data.branch.upstream)} (gone)`
                   : `→ ${visibleText(status.data.branch.upstream)}`}
@@ -129,11 +143,7 @@ export function StatusStrip({
           )}
           <BranchPullRequest repoId={repoId} status={status.data} />
           {status.data.operation !== null && <Pill>{operationLabels[status.data.operation]}</Pill>}
-          <span
-            className={`rounded-full px-2 leading-5 font-semibold ${changesLabel(status.data) === 'clean' ? 'text-status-ok' : 'bg-mod-bg text-text'}`}
-          >
-            {changesLabel(status.data) === 'clean' ? '✓ clean' : changesLabel(status.data)}
-          </span>
+          <ChangeCounts changes={status.data.changes} />
         </>
       )}
       {actions}

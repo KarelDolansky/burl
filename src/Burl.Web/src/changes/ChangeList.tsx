@@ -3,6 +3,7 @@ import { useImperativeHandle, useMemo, useRef, type KeyboardEvent, type Ref } fr
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
+import { CountBadge } from '../ui/CountBadge';
 import { listMoveTarget } from '../ui/listKeys';
 import { useViewList } from '../workspace/viewFocus';
 import { ChangeBadge } from './ChangeBadge';
@@ -229,13 +230,11 @@ export function ChangeList({
                 key={`group-${row.group.id}`}
                 role="presentation"
                 style={style}
-                className="absolute top-0 left-0 flex w-full items-center gap-2 border-y border-border bg-panel-2 px-pad font-semibold text-text"
+                className={`absolute top-0 left-0 flex w-full items-center gap-2 border-border bg-panel-2 px-pad font-semibold ${virtual.index === 0 ? 'border-b' : 'border-y'}`}
               >
                 <span className="flex items-center gap-2">
                   {row.group.label}
-                  <span className="rounded-full bg-select px-1.5 text-small leading-4 font-semibold">
-                    {row.group.items.length}
-                  </span>
+                  <CountBadge>{row.group.items.length}</CountBadge>
                 </span>
                 {action !== null && (
                   <button

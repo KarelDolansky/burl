@@ -1,3 +1,5 @@
+import { CountBadge } from '../ui/CountBadge';
+
 /** Ahead/behind of a local branch against its upstream, or "gone" when the upstream no longer exists. */
 export function TrackingBadge({
   ahead,
@@ -21,13 +23,10 @@ export function TrackingBadge({
     return null;
   }
   return (
-    <span
-      title={`${String(ahead)} ahead, ${String(behind)} behind ${upstream}`}
-      className="shrink-0 rounded-full bg-select px-1.5 text-small leading-4 font-semibold text-text"
-    >
+    <CountBadge title={`${String(ahead)} ahead, ${String(behind)} behind ${upstream}`}>
       {ahead > 0 && `↑${String(ahead)}`}
       {ahead > 0 && behind > 0 && ' '}
       {behind > 0 && `↓${String(behind)}`}
-    </span>
+    </CountBadge>
   );
 }

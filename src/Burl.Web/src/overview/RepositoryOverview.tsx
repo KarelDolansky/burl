@@ -130,7 +130,9 @@ export function RepositoryOverview({
                   : `Commit ${branch.commit.slice(0, 7)}`}
             </h1>
             {upstream !== null && <p className="text-[1.1em]">{upstream}</p>}
-            {status.data !== undefined && <p className="text-[1.1em]">{changesText(status.data.changes)}.</p>}
+            {!showChanges && status.data !== undefined && (
+              <p className="text-[1.1em]">{changesText(status.data.changes)}.</p>
+            )}
           </div>
         )}
         {error !== null && <StatusError error={error} />}

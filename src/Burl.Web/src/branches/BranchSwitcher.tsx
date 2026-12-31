@@ -136,10 +136,7 @@ function BranchPicker({
         {refs.isSuccess && options.length === 0 && <p className="px-pad py-1 text-muted">Nothing matches.</p>}
         {sections.map((section) => (
           <div key={section.title} role="group" aria-label={section.title}>
-            <div
-              role="presentation"
-              className="px-pad pt-1 text-small font-semibold tracking-[0.04em] text-muted uppercase"
-            >
+            <div role="presentation" className="px-pad pt-1 font-semibold">
               {section.title}
             </div>
             {section.options.map((option) => {

@@ -53,7 +53,7 @@ function RepositoryList({
 
   return (
     <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-1">
-      <h2 id={`${id}-heading`} className="text-small font-semibold tracking-[0.04em] text-muted uppercase">
+      <h2 id={`${id}-heading`} className="font-semibold">
         {title}
       </h2>
       <ul className="flex flex-col">
@@ -124,7 +124,7 @@ function Servers({
 
   return (
     <section aria-labelledby="servers-heading" className="flex flex-col gap-1">
-      <h2 id="servers-heading" className="text-small font-semibold tracking-[0.04em] text-muted uppercase">
+      <h2 id="servers-heading" className="font-semibold">
         Servers
       </h2>
       <ul className="flex flex-wrap gap-2">
@@ -218,10 +218,7 @@ function LastSession({ disabled }: { disabled: boolean }) {
 
   return (
     <section aria-labelledby="last-session-heading" className="flex flex-col gap-2">
-      <h2
-        id="last-session-heading"
-        className="text-small font-semibold tracking-[0.04em] text-muted uppercase"
-      >
+      <h2 id="last-session-heading" className="font-semibold">
         Last session
       </h2>
       <button

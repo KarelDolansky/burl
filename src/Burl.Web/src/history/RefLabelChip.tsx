@@ -39,7 +39,7 @@ export function RefLabelRow({ labels }: { labels: readonly RefLabel[] }) {
   const shown = labels.length > shownInRow + 1 ? labels.slice(0, shownInRow) : labels;
   const hidden = labels.slice(shown.length);
   return (
-    <span className="flex max-w-[60%] shrink-0 items-center gap-1">
+    <span className="flex max-w-[50%] shrink-0 items-center gap-1">
       <span className="flex min-w-0 gap-1 overflow-hidden">
         {shown.map((label) => (
           <RefLabelChip key={label.key} label={label} />

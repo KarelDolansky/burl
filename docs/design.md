@@ -22,7 +22,7 @@ single source of every colour.
 | Code, hashes, counts, badges           | ui-monospace, Cascadia Code, Fira Code, DejaVu Sans Mono                | 12.5 px (`--fs-code`), line height 19 px |
 
 Weights: 400 for text, 600 for headers, the active item and selected commit, 700 for badges. Group labels in lists are
-upper case with 0.04 em letter spacing.
+in weight 600 and `--text`, with the count of their items as a pill on `--select`.
 
 ## Spacing and sizes
 
@@ -194,16 +194,19 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Navigation rail** (`--nav-w`, `--panel-2`): 16 px line icons (stroke 1.6, `currentColor`) in 32 px items;
   the active item uses `--select` and `--text`, others `--muted`. Their current shortcuts appear in the tooltip.
 - **Pane header** (`--pane-head-h`, `--panel-2`, bottom border): title in weight 600 and a muted count or path.
-- **Status strip** (`--panel`, `--fs-small`): the branch in weight 600 as a button that opens the branch switcher,
-  operation as a pill (`--panel-2`, 1 px border, fully rounded). Fetch, Pull and Push on the right have 12 px icons;
-  the commits they would move are a count on `--accent`. A repository on a server shows ahead/behind as a pill.
+- **Status strip** (`--pane-head-h` and 6 px, `--panel`, `--fs-small`): the branch in weight 600 at 1.25 em as a button
+  (`--bg`, 1 px `--border`) that opens the branch switcher, its upstream in `--muted`, operation as a pill (`--panel-2`,
+  1 px border, fully rounded). Conflicts are a pill on `--del-bg`, other changes one on `--mod-bg`, and a clean working
+  tree says so in `--status-ok`. Fetch, Pull and Push on the right have 12 px icons; a button with commits to move has
+  an `--accent` border and their count on `--accent`. A repository on a server shows ahead/behind as a pill.
 - **List rows** (`--row-h`): icon, name, muted directory, right-aligned monospace counts (`+` in `--lane-2`,
   `−` in `--lane-4`); selection `--select`, hover `--hover`; with several files selected the active one, whose diff
-  is shown, has a 2 px `--accent` bar on its left. Group labels are small upper case `--muted`.
+  is shown, has a 2 px `--accent` bar on its left. Group labels are bands on `--panel-2` with 1 px `--border`
+  lines, in weight 600 with a count pill.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
 - **Ref labels** (18 px, 11 px weight 600, 1 px border in the lane colour, text 60 % of it and 40 % `--text`): HEAD filled with `--accent`; local
-  branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`. In a commit row they take at most 60 % of the
+  branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`. In a commit row they take at most half of the
   subject's place: with more than five the first four are shown and a muted `+N`, whose tooltip names the others.
 - **Names** (files, branches, tags, authors) show characters that cannot be seen or that reorder the text as
   `[U+202E]`, like the editor does, so a name cannot pass for another one. A long file name is cut with an ellipsis and
@@ -222,13 +225,13 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   clean changes the blue ones of modified lines. "»" and "«" buttons take a side's lines; the toolbar has the same for
   the current conflict, the count of what is left, and "Mark as resolved" filled with `--accent`.
 - **Overview** (`--bg`, centred column up to 52 em), where nothing is selected in Changes or History: the branch at
-  1.3 em weight 600 with its state against the upstream in words, then lists of up to five links (`--panel`, 1 px
+  1.7 em weight 600 with its state against the upstream and its changes in words, then lists of up to five links (`--panel`, 1 px
   `--border`, rows `--row-h`): last commits or the working tree, recent branches and stashes.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
   Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
   continues in. The graph takes at most 24 lanes and 30 % of the list, so many parallel branches leave room for the
   subject; lines further right are cut off.
-- **Commit rows** (`--row-h`): graph, ref labels and the subject, then the author badge and name (`--muted`), relative date (`--muted`,
+- **Commit rows** (`--row-h`): graph, the subject (`--muted` for a merge) and the ref labels, then the author badge and name (`--muted`), relative date (`--muted`,
   absolute in the tooltip) and the short id in monospace `--fs-small`.
 - **Author badge** (1.45 em circle, 0.7 em weight 600, `--text`): the author's initials on a 22 % tint of a lane colour
   (0 to 5) with a 1 px border of it. The colour comes from the e-mail address, so an author keeps it in every repository. Nothing
@@ -239,8 +242,8 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   (`--lane-2` when good, `--lane-4` otherwise); the changed files below a pane header.
 - **Branch tree** (`--panel`, rows `--row-h`, 12 px indent per level): a search box, "All branches and tags" and
   HEAD, then sections Favourites, Local, Remote (one group per remote, names without the remote) and Tags (collapsed
-  at first) with small upper case `--muted` headers and counts. Each ref has a star (`--lane-1` when a favourite,
-  faint otherwise), the name (weight 600 for HEAD's branch) and ahead/behind as a monospace pill (`↑n ↓m`, `--muted`)
+  at first) with weight 600 headers and count pills. Each ref has a star (`--lane-1` when a favourite,
+  faint otherwise), the name (weight 600 for HEAD's branch) and ahead/behind as a pill (`↑n ↓m`, `--select`)
   or "gone". Selected refs use `--select`; the keyboard row gets a 1 px `--focus` outline.
 - **Filter bar** (`--panel-2`, `--fs-small`, bottom border): dropdown buttons Branch, User, Date and Paths (24 px,
   1 px `--border`; `--accent` border and `--select` when their filter is set) opening a 288 px `--panel` panel with
@@ -251,7 +254,7 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   (`--del-mark`, subject struck through and `--muted`), "squashed" (`--accent`, subject indented) or "new message"
   (`--accent`); on the selected row (`--select`) the word has the text colour.
 - **Settings page** (`--bg`, centred column up to 768 px): title at 18 px weight 600, sections with a weight 600
-  heading. Keyboard shortcuts are a table grouped by category (small upper case `--muted` headers): the command, its
+  heading. Keyboard shortcuts are a table grouped by category (weight 600 headers): the command, its
   combinations as chips (20 px, monospace `--fs-small`, `--panel`, 1 px `--border`, a remove button), a dashed "+"
   that turns into a recording field with an `--accent` border, and "Reset" (`--accent` link) when changed. A
   conflict is an alert on `--mod-bg` under the row's combinations, with Replace (focused) and Cancel; a row whose
