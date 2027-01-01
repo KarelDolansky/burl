@@ -86,7 +86,7 @@ function RefCells({ gitRef, now }: { gitRef: GitRef; now: Date }) {
       <span className="min-w-0 flex-1 truncate text-muted">{gitRef.tip.subject}</span>
       {gitRef.upstream !== null &&
         gitRef.upstream !== undefined &&
-        localNameOf(gitRef.upstream) !== gitRef.name && (
+        gitRef.upstream !== `origin/${gitRef.name}` && (
           <span
             className="max-w-[14.5em] min-w-0 truncate text-small text-muted"
             title={`Upstream: ${gitRef.upstream}`}
