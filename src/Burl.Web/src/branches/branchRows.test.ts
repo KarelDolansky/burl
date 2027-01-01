@@ -68,6 +68,21 @@ describe('branchRows', () => {
     ]);
   });
 
+  it('lists the tags from the newest commit to the oldest, and those of one commit by name', () => {
+    const tags = ['2025-03-01', '2025-05-01', '2025-04-01', '2025-05-01'].map((day, index) => ({
+      ...ref('Tag', ['v1.0', 'v1.2', 'v1.1', 'latest'][index] ?? ''),
+      tip: { ...testTip, committedAt: `${day}T09:00:00Z` },
+    }));
+
+    expect(shape(branchRows(tags, [], [], '', new Set()))).toEqual([
+      'Tags 4',
+      'latest',
+      'v1.2',
+      'v1.1',
+      'v1.0',
+    ]);
+  });
+
   it('leaves out empty sections and keeps a collapsed section without its rows', () => {
     expect(shape(branchRows(refs.slice(0, 2), [], [], '', new Set(['local'])))).toEqual([
       'Local branches 2 (collapsed)',

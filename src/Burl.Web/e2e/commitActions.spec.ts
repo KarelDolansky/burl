@@ -146,7 +146,7 @@ test('tags a commit and deletes the tag', async ({ openBurl, workDirectory }) =>
   await dialog.getByRole('textbox', { name: /^Message/ }).fill('Version 1.0');
   await dialog.getByRole('button', { name: 'Create' }).click();
 
-  await expect(list.getByRole('option', { name: /v1\.0.*Change notes/ })).toBeVisible();
+  await expect(list.getByRole('option', { name: /Change notes.*v1\.0/ })).toBeVisible();
   expect(git(repository, 'cat-file', '-t', 'v1.0')).toBe('tag');
   expect(git(repository, 'rev-parse', 'v1.0^{commit}')).toBe(git(repository, 'rev-parse', 'main~1'));
 

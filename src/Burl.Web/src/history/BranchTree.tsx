@@ -8,6 +8,7 @@ import { useRefs } from '../app/useRefs';
 import { useKeySet } from '../app/useKeySet';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
+import { CountBadge } from '../ui/CountBadge';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { listMoveTarget } from '../ui/listKeys';
@@ -225,7 +226,7 @@ export function BranchTree({
                   type="button"
                   aria-expanded={!row.collapsed}
                   style={style}
-                  className="absolute top-0 left-0 flex w-full items-center gap-1 pr-pad text-left text-small font-semibold tracking-[0.04em] text-muted uppercase hover:bg-hover"
+                  className="absolute top-0 left-0 flex w-full items-center gap-1 pr-pad text-left font-semibold hover:bg-hover"
                   onClick={() => {
                     toggleSection(row.key);
                   }}
@@ -234,7 +235,7 @@ export function BranchTree({
                     {row.collapsed ? '▸' : '▾'}
                   </span>
                   {row.label}
-                  <span className="font-mono font-normal">{row.count}</span>
+                  <CountBadge>{row.count}</CountBadge>
                 </button>
               );
             }

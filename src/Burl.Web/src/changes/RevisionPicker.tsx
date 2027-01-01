@@ -206,10 +206,7 @@ export function RevisionPicker({
         )}
         {sections.map((section) => (
           <div key={section.title} role="group" aria-label={section.title}>
-            <div
-              role="presentation"
-              className="px-pad pt-1 text-small font-semibold tracking-[0.04em] text-muted uppercase"
-            >
+            <div role="presentation" className="px-pad pt-1 font-semibold">
               {section.title}
             </div>
             {section.options.map((option) => {

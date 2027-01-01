@@ -2,6 +2,16 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.18.0] - 2027-01-01
+
+### Features
+
+- **ui:** Make the branch, the number of changes and the conflicts stand out in the bar of a repository, and mark Pull and Push when they have commits to move
+- **ui:** Give the groups of every list the same readable heading with a count
+- **history:** Start each commit with its subject and show its branches and tags after it
+- **branches:** Line up the columns of all branches and tags, mark the current branch and list the newest tags first
+- **overview:** Say how many files changed next to what there is to push and pull
+
 ## [1.17.0] - 2026-12-31
 
 ### Features

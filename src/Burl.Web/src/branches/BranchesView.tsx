@@ -18,6 +18,7 @@ import { TrackingBadge } from '../history/TrackingBadge';
 import { chordOf } from '../keyboard/chords';
 import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useKeymap } from '../keyboard/useCommand';
+import { CountBadge } from '../ui/CountBadge';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { listMoveTarget } from '../ui/listKeys';
@@ -82,15 +83,17 @@ function RefCells({ gitRef, now }: { gitRef: GitRef; now: Date }) {
   const date = new Date(gitRef.tip.committedAt);
   return (
     <>
-      {gitRef.upstream !== null && gitRef.upstream !== undefined && (
-        <span
-          className="w-[14.5em] shrink-0 truncate text-small text-muted"
-          title={`Upstream: ${gitRef.upstream}`}
-        >
-          {visibleText(gitRef.upstream)}
-        </span>
-      )}
-      <span className="min-w-0 flex-1 truncate">{gitRef.tip.subject}</span>
+      <span className="min-w-0 flex-1 truncate text-muted">{gitRef.tip.subject}</span>
+      {gitRef.upstream !== null &&
+        gitRef.upstream !== undefined &&
+        gitRef.upstream !== `origin/${gitRef.name}` && (
+          <span
+            className="max-w-[14.5em] min-w-0 truncate text-small text-muted"
+            title={`Upstream: ${gitRef.upstream}`}
+          >
+            → {visibleText(gitRef.upstream)}
+          </span>
+        )}
       <span className="w-[10.2em] shrink-0 truncate text-muted">{visibleText(gitRef.tip.authorName)}</span>
       <span className="w-[7.7em] shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
         {relativeTime(date, now)}
@@ -437,7 +440,7 @@ export function BranchesView() {
                   tabIndex={-1}
                   aria-expanded={!row.collapsed}
                   style={style}
-                  className={`absolute top-0 left-0 flex w-full items-center gap-1 px-pad text-left text-small font-semibold tracking-[0.04em] text-muted uppercase hover:bg-hover ${
+                  className={`absolute top-0 left-0 flex w-full items-center gap-1 border-border bg-panel-2 px-pad text-left font-semibold hover:bg-hover ${virtual.index === 0 ? 'border-b' : 'border-y'} ${
                     key === active ? 'outline outline-1 -outline-offset-1 outline-focus' : ''
                   }`}
                   onClick={() => {
@@ -449,7 +452,7 @@ export function BranchesView() {
                     {row.collapsed ? '▸' : '▾'}
                   </span>
                   {visibleText(row.label)}
-                  <span className="font-mono font-normal">{row.count}</span>
+                  <CountBadge>{row.count}</CountBadge>
                 </button>
               );
             }
@@ -497,17 +500,21 @@ export function BranchesView() {
                 }
               >
                 <span
-                  className={`w-[20.5em] shrink-0 truncate pl-3 ${row.kind === 'ref' && row.ref.isHead ? 'font-semibold' : ''}`}
+                  className={`w-[clamp(10em,28%,20.5em)] shrink-0 truncate pl-3 font-medium ${row.kind === 'ref' && row.ref.isHead ? 'font-semibold text-accent' : ''}`}
                 >
                   {name}
                 </span>
-                {state !== undefined && (
-                  <TrackingBadge
-                    ahead={state.ahead}
-                    behind={state.behind}
-                    gone={state.gone}
-                    upstream={state.upstream}
-                  />
+                {row.kind === 'ref' && (
+                  <span className="flex w-[5.5em] shrink-0">
+                    {state !== undefined && (
+                      <TrackingBadge
+                        ahead={state.ahead}
+                        behind={state.behind}
+                        gone={state.gone}
+                        upstream={state.upstream}
+                      />
+                    )}
+                  </span>
                 )}
                 {row.kind === 'ref' && <RefCells gitRef={row.ref} now={now} />}
                 {row.kind === 'worktree' && <WorktreeCells worktree={row.worktree} />}

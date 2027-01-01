@@ -127,11 +127,7 @@ export function ShortcutSettings() {
         {shown.map(([category, definitions]) => (
           <tbody key={category}>
             <tr>
-              <th
-                scope="colgroup"
-                colSpan={3}
-                className="pt-3 pb-1 text-left text-small font-semibold tracking-[0.04em] text-muted uppercase"
-              >
+              <th scope="colgroup" colSpan={3} className="pt-3 pb-1 text-left font-semibold">
                 {category}
               </th>
             </tr>

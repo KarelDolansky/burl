@@ -30,7 +30,7 @@ function Section({
   return (
     <section aria-labelledby={id} className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2 px-pad text-small">
-        <h2 id={id} className="font-semibold tracking-[0.04em] text-muted uppercase">
+        <h2 id={id} className="text-ui font-semibold">
           {title}
         </h2>
         <span className="flex-1" />
@@ -122,14 +122,17 @@ export function RepositoryOverview({
       <div className="mx-auto flex max-w-[52em] flex-col gap-5 px-4 py-6">
         {branch !== undefined && (
           <div className="px-pad">
-            <h1 className="text-[1.3em] font-semibold break-words">
+            <h1 className="text-[1.7em] font-semibold break-words">
               {branch.head !== null
                 ? visibleText(branch.head)
                 : branch.commit === null
                   ? 'No commits yet'
                   : `Commit ${branch.commit.slice(0, 7)}`}
             </h1>
-            {upstream !== null && <p className="text-muted">{upstream}</p>}
+            {upstream !== null && <p className="text-[1.1em]">{upstream}</p>}
+            {!showChanges && status.data !== undefined && (
+              <p className="text-[1.1em]">{changesText(status.data.changes)}.</p>
+            )}
           </div>
         )}
         {error !== null && <StatusError error={error} />}

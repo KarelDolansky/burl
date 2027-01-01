@@ -144,7 +144,7 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'main' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Push 2' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Pull' })).toBeDefined();
-    expect(screen.getByText('· 3 changes')).toBeDefined();
+    expect(screen.getByText('3 changes')).toBeDefined();
     const list = await screen.findByRole('listbox', { name: 'Changed files' });
     expect(within(list).getByText('Staged')).toBeDefined();
     expect(within(list).getByText('app.ts')).toBeDefined();

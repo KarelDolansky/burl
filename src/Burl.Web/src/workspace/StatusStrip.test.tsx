@@ -96,6 +96,23 @@ describe('StatusStrip', () => {
     });
   });
 
+  it.each([
+    { changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 }, shown: ['✓ clean'] },
+    { changes: { staged: 1, unstaged: 0, untracked: 0, conflicted: 0 }, shown: ['1 change'] },
+    { changes: { staged: 1, unstaged: 2, untracked: 3, conflicted: 0 }, shown: ['6 changes'] },
+    { changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 1 }, shown: ['1 conflict'] },
+    { changes: { staged: 1, unstaged: 1, untracked: 0, conflicted: 2 }, shown: ['2 conflicts', '2 changes'] },
+  ])('counts conflicts apart from other changes: $shown', async ({ changes, shown }) => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json({ ...status, changes }),
+      [`GET /api/repos/${repoId}/github`]: () => json({ repository: null }),
+    });
+    renderStrip();
+
+    const counts = await screen.findAllByText(/clean|change|conflict/);
+    expect(counts.map((count) => count.textContent)).toEqual(shown);
+  });
+
   it('asks nothing of GitHub for a repository that is not there', async () => {
     const calls = mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status),

@@ -28,6 +28,10 @@ export function newestFirst(refs: readonly GitRef[]): GitRef[] {
     .map(({ ref }) => ref);
 }
 
+function sorted(kind: RefKind, refs: readonly GitRef[]): readonly GitRef[] {
+  return kind === 'Tag' ? newestFirst(refs) : refs;
+}
+
 /** The local name for a remote branch: its name without the remote (`origin/feature` → `feature`). */
 export function localNameOf(remoteBranch: string): string {
   const slash = remoteBranch.indexOf('/');
@@ -71,7 +75,10 @@ export function branchRows(
       section(
         id,
         label,
-        refs.filter((ref) => ref.kind === kind && matches(ref.name)),
+        sorted(
+          kind,
+          refs.filter((ref) => ref.kind === kind && matches(ref.name)),
+        ),
         collapsed,
         (ref) => ({ kind: 'ref', ref }),
       ),
